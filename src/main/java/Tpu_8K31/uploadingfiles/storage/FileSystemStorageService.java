@@ -81,9 +81,9 @@ public class FileSystemStorageService implements StorageService {
 	@Override
 	public void delete(String uniqueFileName){
 		try {
-			Files.delete(rootLocation.resolve(uniqueFileName));
+			Files.deleteIfExists(rootLocation.resolve(uniqueFileName));
 		} catch (IOException e) {
-            throw new StorageException("Couldn't delete");
+            throw new StorageException("Couldn't delete", e);
         }
     }
 

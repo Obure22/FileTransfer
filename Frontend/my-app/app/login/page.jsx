@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function LoginPage() {
     return (
-        <main>
+        <main className="auth-main">
             <FormLogin />
             <p style={{ textAlign: "center", marginTop: "16px" }}>
                 Нет аккаунта? <a href="/register">Зарегистрируйтесь</a>

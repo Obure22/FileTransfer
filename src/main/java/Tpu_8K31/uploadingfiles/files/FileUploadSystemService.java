@@ -86,9 +86,11 @@ public class FileUploadSystemService implements FileUploadService {
     }
 
     @Override
+    @Transactional
     public ResponseEntity<?> fileDelete(Long fileId, String username) {
         FileEntity file = fileRepository.findById(fileId).orElseThrow(()->new FileUploadException("Такого файла нет"));
         requireOwner(file, username);
+        shareRepository.deleteAll(shareRepository.findByFile(file));
         fileRepository.delete(file);
         storageService.delete(file.getUniqueFileName());
         return ResponseEntity.ok().build();

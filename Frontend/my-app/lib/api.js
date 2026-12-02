@@ -14,7 +14,7 @@ export async function apiFetch(path, options = {}) {
     const isPublic = path.startsWith("/api/share") ||
         path === "/api/login" || path === "/api/users/register" || path === "/api/logout";
 
-    if (!res.ok && (res.status === 401 || res.status === 403) && !isPublic && typeof window !== "undefined") {
+    if (!res.ok && res.status === 401 && !isPublic && typeof window !== "undefined") {
         window.location.href = "/login";
     }
     return res;

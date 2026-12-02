@@ -20,8 +20,14 @@ export default function SharePage() {
                 return;
             }
             const disposition = response.headers.get("Content-Disposition") || "";
-            const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
-            const filename = match ? decodeURIComponent(match[1]) : "file";
+            const star = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+            const plain = disposition.match(/filename\s*=\s*"([^"]+)"/i);
+            let filename = "file";
+            if (star) {
+                try { filename = decodeURIComponent(star[1].trim()); } catch { filename = star[1].trim(); }
+            } else if (plain) {
+                filename = plain[1].trim();
+            }
             const blob = await response.blob();
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");

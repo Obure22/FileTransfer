@@ -335,3 +335,63 @@ li:last-child { border-bottom: none; }
         align-items: flex-start;
     }
 }
+
+/* ---------- Главная: кнопки действий ---------- */
+
+.home-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+}
+
+/* ---------- Навигация в хедере ---------- */
+
+.header-nav {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.header-nav a {
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+/* ---------- Страницы входа и регистрации ---------- */
+
+main.auth-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 32px 16px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+main.auth-main form {
+    width: 100%;
+    max-width: 380px;
+    padding: 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+main.auth-main > p {
+    width: 100%;
+    max-width: 380px;
+    text-align: center;
+    margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+    .header-nav { gap: 14px; }
+}

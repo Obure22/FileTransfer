@@ -21,7 +21,7 @@ export default function Header() {
         <header className={"header"}>
             <div className={"header-div"}>
                 <Link href="/" className={"header-div-text"}>Файлообменник</Link>
-                <nav>
+                <nav className={"header-nav"}>
                     <Link href="/userFiles">Мои файлы</Link>
                     <Link href="/profile">Профиль</Link>
                 </nav>
