@@ -24,7 +24,7 @@ export default function Prompt({ question, initial = "", onOk, onCancel }) {
 
     return (
         <div className="modal-overlay" onClick={onCancel}>
-            <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
                 <form onSubmit={submit}>
                     <h2>{question}</h2>
                     <input

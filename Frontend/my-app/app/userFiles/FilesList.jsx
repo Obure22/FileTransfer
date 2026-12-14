@@ -3,19 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { formatDate, formatSize } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
-
-export function formatSize(bytes) {
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
-    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " КБ";
-    return bytes + " Б";
-}
-
-export function formatDate(iso) {
-    if (!iso) return "";
-    return new Date(iso).toLocaleString("ru-RU");
-}
 
 export default function FilesList({ files, onRefresh }) {
     const showToast = useToast();
@@ -96,8 +86,10 @@ export default function FilesList({ files, onRefresh }) {
         const a = document.createElement("a");
         a.href = url;
         a.download = fileName;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     return (
@@ -105,26 +97,28 @@ export default function FilesList({ files, onRefresh }) {
             {shareLink && (
                 <div className="share-link">
                     <a href={shareLink}>{shareLink}</a>
-                    <button type="button" className="btn-secondary" onClick={copyLink}>Копировать</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>Копировать</button>
                 </div>
             )}
             {files.length === 0 ? (
-                <p className="empty-state">Файлов пока нет — загрузите первый.</p>
+                <p className="empty-state">Файлов пока нет — загрузите первый или скачайте файл по ссылке.</p>
             ) : (
                 <ul>
                     {files.map((file) => (
                         <li key={file.id} className="file-item">
                             <div className="file-info">
-                                <h3><Link href={`/userFile/${file.id}`}>{file.filename}</Link></h3>
+                                <h3 className="file-name">
+                                    <Link href={`/userFile/${file.id}`}>{file.filename}</Link>
+                                </h3>
                                 <p className="file-meta">
                                     {formatSize(file.size)} · удалится {formatDate(file.deleteAt)}
                                 </p>
                             </div>
                             <div className="file-actions">
-                                <button onClick={() => handleDownload(file.id, file.filename)}>Скачать</button>
-                                <button className="btn-secondary" onClick={() => handleRename(file.id, file.filename)}>Изменить</button>
-                                <button className="btn-secondary" onClick={() => handleShare(file.id)}>Поделиться</button>
-                                <button className="btn-danger" onClick={() => handleDelete(file.id)}>Удалить</button>
+                                <button type="button" onClick={() => handleDownload(file.id, file.filename)}>Скачать</button>
+                                <button type="button" className="btn-secondary" onClick={() => handleRename(file.id, file.filename)}>Изменить</button>
+                                <button type="button" className="btn-secondary" onClick={() => handleShare(file.id)}>Поделиться</button>
+                                <button type="button" className="btn-danger" onClick={() => handleDelete(file.id)}>Удалить</button>
                             </div>
                         </li>
                     ))}

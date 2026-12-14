@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function FilesPage() {
     return (
-        <main>
+        <main className="page-wide">
             <FileManager />
         </main>
     );

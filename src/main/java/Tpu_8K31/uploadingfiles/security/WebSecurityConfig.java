@@ -29,7 +29,7 @@ public class WebSecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(_ -> {})
                 .authorizeHttpRequests((requests) -> requests
-                        .requestMatchers("/api/login","/api/users/register","/api/share/**","/error").permitAll()
+                        .requestMatchers("/api/login","/api/users/register","/api/share/**","/api/internal/**","/error").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

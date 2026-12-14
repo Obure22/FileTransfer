@@ -16,7 +16,7 @@ export default function SharePage() {
         try {
             const response = await fetch(`${API_URL}/api/share/${token}`, { credentials: "include" });
             if (!response.ok) {
-                setError(await response.text());
+                setError((await response.text()) || "Не удалось скачать файл");
                 return;
             }
             const disposition = response.headers.get("Content-Disposition") || "";
@@ -33,21 +33,25 @@ export default function SharePage() {
             const a = document.createElement("a");
             a.href = url;
             a.download = filename;
+            document.body.appendChild(a);
             a.click();
-            URL.revokeObjectURL(url);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+            setError("Сервер недоступен");
         } finally {
             setLoading(false);
         }
     }
 
     return (
-        <main>
+        <main className="center-main">
             <h1>Файл по ссылке</h1>
-            <p>Файл доступен для скачивания без входа в аккаунт, пока действует ссылка.</p>
-            <button onClick={handleDownload} disabled={loading}>
+            <p className="page-subtitle">Файл доступен для скачивания без входа в аккаунт, пока действует ссылка.</p>
+            <button type="button" onClick={handleDownload} disabled={loading}>
                 {loading ? "Скачивание…" : "Скачать"}
             </button>
-            {error && <p>{error}</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
         </main>
     );
 }

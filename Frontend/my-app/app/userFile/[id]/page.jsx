@@ -1,21 +1,12 @@
 'use client';
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { formatDate, formatSize } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
-
-function formatSize(bytes) {
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
-    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " КБ";
-    return bytes + " Б";
-}
-
-function formatDate(iso) {
-    if (!iso) return "";
-    return new Date(iso).toLocaleString("ru-RU");
-}
 
 export default function FilePage() {
     const { id } = useParams();
@@ -45,14 +36,19 @@ export default function FilePage() {
 
     async function handleDownload() {
         const response = await apiFetch(`/api/files/${id}`);
-        if (!response.ok) return;
+        if (!response.ok) {
+            showToast((await response.text()) || "Не удалось скачать файл", "error");
+            return;
+        }
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
         a.download = file.filename;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function handleRename() {
@@ -115,28 +111,50 @@ export default function FilePage() {
             .catch(() => showToast("Не удалось скопировать ссылку", "error"));
     }
 
-    if (error && !file) return <main><p>Ошибка: {error}</p></main>;
-    if (!file) return <main><p>Загрузка…</p></main>;
+    if (error && !file) {
+        return (
+            <main>
+                <p className="form-error" role="alert">{error}</p>
+                <p className="breadcrumb" style={{ marginTop: 16, marginBottom: 0 }}>
+                    <Link href="/userFiles">← Вернуться к моим файлам</Link>
+                </p>
+            </main>
+        );
+    }
+    if (!file) return <main><p className="empty-state">Загрузка…</p></main>;
 
     return (
         <main>
-            <div className="actions">
-                <h1>{file.filename}</h1>
-                <p>Размер: {formatSize(file.size)}</p>
-                <p>Удалится: {formatDate(file.deleteAt)}</p>
-                {shareLink && (
-                    <div className="share-link">
-                        <a href={shareLink}>{shareLink}</a>
-                        <button type="button" className="btn-secondary" onClick={copyLink}>Копировать</button>
-                    </div>
-                )}
-                <div className="file-actions">
-                    <button onClick={handleDownload}>Скачать</button>
-                    <button className="btn-secondary" onClick={handleRename}>Переименовать</button>
-                    <button className="btn-secondary" onClick={handleShare}>Поделиться</button>
-                    <button className="btn-danger" onClick={handleDelete}>Удалить</button>
-                </div>
+            <div className="page-head">
+                <p className="breadcrumb"><Link href="/userFiles">← Мои файлы</Link></p>
+                <h1 className="file-title">{file.filename}</h1>
             </div>
+
+            <dl className="profile-list">
+                <div className="profile-row">
+                    <dt>Размер</dt>
+                    <dd>{formatSize(file.size)}</dd>
+                </div>
+                <div className="profile-row">
+                    <dt>Удалится</dt>
+                    <dd>{formatDate(file.deleteAt)}</dd>
+                </div>
+            </dl>
+
+            {shareLink && (
+                <div className="share-link" style={{ marginTop: 16, marginBottom: 0 }}>
+                    <a href={shareLink}>{shareLink}</a>
+                    <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>Копировать</button>
+                </div>
+            )}
+
+            <div className="file-actions detail-actions">
+                <button type="button" onClick={handleDownload}>Скачать</button>
+                <button type="button" className="btn-secondary" onClick={handleRename}>Переименовать</button>
+                <button type="button" className="btn-secondary" onClick={handleShare}>Поделиться</button>
+                <button type="button" className="btn-danger" onClick={handleDelete}>Удалить</button>
+            </div>
+
             {modal && (
                 <Prompt
                     question={modal.question}

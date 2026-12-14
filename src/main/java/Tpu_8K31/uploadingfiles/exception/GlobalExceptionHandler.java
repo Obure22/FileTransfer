@@ -1,5 +1,7 @@
 package Tpu_8K31.uploadingfiles.exception;
 
+import Tpu_8K31.uploadingfiles.downloads.DownloadException;
+import Tpu_8K31.uploadingfiles.downloads.DownloaderUnavailableException;
 import Tpu_8K31.uploadingfiles.files.FileUploadException;
 import Tpu_8K31.uploadingfiles.security.LoginException;
 import Tpu_8K31.uploadingfiles.user.UserCreationException;
@@ -28,5 +30,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<String> handleAccessDeniedException(AccessDeniedException e){
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+    }
+    @ExceptionHandler(DownloadException.class)
+    public ResponseEntity<String> handleDownloadException(DownloadException e){
+        return ResponseEntity.badRequest().body(e.getMessage());
+    }
+    @ExceptionHandler(DownloaderUnavailableException.class)
+    public ResponseEntity<String> handleDownloaderUnavailableException(DownloaderUnavailableException e){
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(e.getMessage());
     }
 }

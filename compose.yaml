@@ -9,11 +9,39 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       FILE_STORAGE_LOCATION: ${FILES_STORAGE}
       JWT_SECRET: ${JWT_SECRET}
+      DOWNLOADER_URL: http://downloader:8000
+      DOWNLOADER_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - uploads:${FILES_STORAGE}
+
+  # Отдельный сервис фонового скачивания файлов по ссылке.
+  # Наружу порт не публикуется: backend общается с ним по внутренней сети compose,
+  # а готовые файлы сервис кладёт в общий volume uploads.
+  downloader:
+    build:
+      context: ./downloader
+      dockerfile: Dockerfile
+    environment:
+      PORT: 8000
+      DOWNLOAD_DIR: ${FILES_STORAGE}
+      INTERNAL_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
+      BACKEND_CALLBACK_URL: http://backend:8080/api/internal/downloads
+      MAX_CONCURRENT_DOWNLOADS: ${DOWNLOADER_CONCURRENCY:-2}
+      MAX_FILE_SIZE_MB: ${DOWNLOADER_MAX_FILE_SIZE_MB:-1024}
+    depends_on:
+      - backend
+    volumes:
+      - uploads:${FILES_STORAGE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
   db:
     image: postgres:15

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import FormRegister from "./FormRegister";
 
 export const metadata = {
@@ -9,8 +10,8 @@ export default function RegisterPage() {
     return (
         <main className="auth-main">
             <FormRegister />
-            <p style={{ textAlign: "center", marginTop: "16px" }}>
-                Уже есть аккаунт? <a href="/login">Войдите</a>
+            <p className="auth-switch">
+                Уже есть аккаунт? <Link href="/login">Войдите</Link>
             </p>
         </main>
     );

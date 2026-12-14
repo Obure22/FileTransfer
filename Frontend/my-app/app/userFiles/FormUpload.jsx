@@ -13,7 +13,9 @@ export default function FormUpload({ fetchWhenUploaded }) {
     const fileInputRef = useRef(null);
     const showToast = useToast();
 
-    function handleUpload() {
+    function handleUpload(e) {
+        e?.preventDefault?.();
+        if (uploading) return;
         if (!file) {
             showToast("Выберите файл", "error");
             return;
@@ -65,29 +67,53 @@ export default function FormUpload({ fetchWhenUploaded }) {
     }
 
     return (
-        <div className="upload-row">
-            <input type="file" ref={fileInputRef} onChange={(e) => setFile(e.target.files[0])} disabled={uploading} />
+        <section className="panel">
+            <div className="panel-head">
+                <h2>Загрузить файл</h2>
+                <p className="panel-hint">Файл будет доступен вам и удалится автоматически по истечении срока хранения.</p>
+            </div>
 
-            <input
-                type="number"
-                placeholder="Минуты хранения"
-                value={timeLength}
-                onChange={(e) => setTimeLength(e.target.value)}
-                disabled={uploading}
-            />
-
-            <button onClick={handleUpload} disabled={uploading}>
-                {uploading ? "Загрузка…" : "Загрузить"}
-            </button>
-
-            {uploading && (
-                <div style={{ flexBasis: "100%" }}>
-                    <div className="progress">
-                        <div className="progress-bar" style={{ width: `${progress}%` }} />
-                    </div>
-                    <p className="file-meta">{progress}%</p>
+            <form className="upload-form" onSubmit={handleUpload} noValidate>
+                <div className="field">
+                    <label htmlFor="upload-file">Файл</label>
+                    <input
+                        id="upload-file"
+                        type="file"
+                        ref={fileInputRef}
+                        onChange={(e) => setFile(e.target.files[0] || null)}
+                        disabled={uploading}
+                    />
                 </div>
-            )}
-        </div>
+
+                <div className="upload-form-row">
+                    <div className="field upload-time-field">
+                        <label htmlFor="upload-time">Срок хранения, минут</label>
+                        <input
+                            id="upload-time"
+                            type="number"
+                            min="1"
+                            step="1"
+                            placeholder="Минуты хранения"
+                            value={timeLength}
+                            onChange={(e) => setTimeLength(e.target.value)}
+                            disabled={uploading}
+                        />
+                    </div>
+
+                    <button type="submit" className="upload-submit" disabled={uploading}>
+                        {uploading ? "Загрузка…" : "Загрузить"}
+                    </button>
+                </div>
+
+                {uploading && (
+                    <div className="upload-progress">
+                        <div className="progress">
+                            <div className="progress-bar" style={{ width: `${progress}%` }} />
+                        </div>
+                        <p className="upload-progress-text">{progress}%</p>
+                    </div>
+                )}
+            </form>
+        </section>
     );
 }

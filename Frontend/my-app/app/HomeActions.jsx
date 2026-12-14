@@ -23,11 +23,11 @@ export default function HomeActions() {
 
     return (
         <div className="home-actions">
-            <Link href="/userFiles"><button>Мои файлы</button></Link>
+            <Link href="/userFiles" className="btn">Мои файлы</Link>
             {authenticated === false && (
                 <>
-                    <Link href="/login"><button className="btn-secondary">Войти</button></Link>
-                    <Link href="/register"><button className="btn-secondary">Регистрация</button></Link>
+                    <Link href="/login" className="btn btn-secondary">Войти</Link>
+                    <Link href="/register" className="btn btn-secondary">Регистрация</Link>
                 </>
             )}
         </div>

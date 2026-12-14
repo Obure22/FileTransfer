@@ -4,35 +4,25 @@
     box-sizing: border-box;
 }
 
+html {
+    -webkit-text-size-adjust: 100%;
+}
+
 body {
-    width: 1100px;
-    margin: 0 auto;
-    font-family: Raleway, sans-serif;
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6,
-p,
-ul,
-ol,
-li,
-blockquote {
     margin: 0;
-    padding: 0;
 }
 
-a {
-    color: inherit;
+img,
+svg,
+video {
+    display: block;
+    max-width: 100%;
 }
 
-img {
-    width: 100%;
-}
-
-button {
+button,
+input,
+textarea,
+select {
     font: inherit;
+    color: inherit;
 }
