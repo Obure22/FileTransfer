@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 
 const EMPTY_FORM = { title: "", login: "", password: "", url: "", notes: "" };
+const PAGE_SIZE = 5;
 // Показанный пароль автоматически скрывается через 30 секунд
 const REVEAL_TIMEOUT_MS = 30000;
 const PASSWORD_GROUPS = [
@@ -46,6 +47,8 @@ export default function VaultManager() {
     const showToast = useToast();
     const [entries, setEntries] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [query, setQuery] = useState("");
+    const [page, setPage] = useState(1);
     const [form, setForm] = useState(EMPTY_FORM);
     const [showFormPassword, setShowFormPassword] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -152,6 +155,10 @@ export default function VaultManager() {
             showToast(editingId ? "Запись обновлена" : "Пароль сохранён");
             if (editingId) {
                 hidePassword(editingId);
+            } else {
+                // Новая запись появляется в начале списка — показываем первую страницу
+                setQuery("");
+                setPage(1);
             }
             resetForm();
             await load();
@@ -251,6 +258,21 @@ export default function VaultManager() {
         } finally {
             setDeleting(false);
         }
+    }
+
+    const normalizedQuery = query.trim().toLowerCase();
+    const filteredEntries = normalizedQuery
+        ? entries.filter((entry) => (entry.title || "").toLowerCase().includes(normalizedQuery))
+        : entries;
+    const totalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+    const currentPage = Math.min(page, totalPages);
+    const pageEntries = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const rangeFrom = filteredEntries.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+    const rangeTo = Math.min(filteredEntries.length, currentPage * PAGE_SIZE);
+
+    function handleQueryChange(e) {
+        setQuery(e.target.value);
+        setPage(1);
     }
 
     return (
@@ -383,13 +405,32 @@ export default function VaultManager() {
                     {!loading && <span className="count-badge">{entries.length}</span>}
                 </div>
 
+                {!loading && entries.length > 0 && (
+                    <div className="list-toolbar">
+                        <input
+                            type="search"
+                            className="list-search"
+                            placeholder="Поиск по названию"
+                            aria-label="Поиск по названию записи"
+                            value={query}
+                            onChange={handleQueryChange}
+                        />
+                        {normalizedQuery && (
+                            <span className="list-toolbar-count">Найдено: {filteredEntries.length}</span>
+                        )}
+                    </div>
+                )}
+
                 {loading ? (
                     <p className="empty-state">Загрузка…</p>
                 ) : entries.length === 0 ? (
                     <p className="empty-state">Записей пока нет — добавьте первый пароль в форме выше.</p>
+                ) : filteredEntries.length === 0 ? (
+                    <p className="empty-state">Ничего не найдено по запросу «{query.trim()}».</p>
                 ) : (
+                    <>
                     <ul className="vault-list">
-                        {entries.map((entry) => {
+                        {pageEntries.map((entry) => {
                             const isRevealed = entry.id in revealed;
                             const isBusy = busyId === entry.id;
                             const safeUrl = entry.url && /^https?:\/\//i.test(entry.url) ? entry.url : null;
@@ -481,6 +522,30 @@ export default function VaultManager() {
                             );
                         })}
                     </ul>
+                    {filteredEntries.length > PAGE_SIZE && (
+                        <nav className="pagination" aria-label="Постраничная навигация">
+                            <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() => setPage(currentPage - 1)}
+                                disabled={currentPage <= 1}
+                            >
+                                ← Назад
+                            </button>
+                            <span className="pagination-info">
+                                Страница {currentPage} из {totalPages} · показано {rangeFrom}–{rangeTo} из {filteredEntries.length}
+                            </span>
+                            <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() => setPage(currentPage + 1)}
+                                disabled={currentPage >= totalPages}
+                            >
+                                Вперёд →
+                            </button>
+                        </nav>
+                    )}
+                    </>
                 )}
             </section>
 

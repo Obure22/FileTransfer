@@ -27,6 +27,17 @@ public class FileEntity {
     private Long uploadTimeLength; // в минутах
     private LocalDateTime deleteAt;
 
+    // Защита файла: пароль для скачивания по публичной ссылке (BCrypt-хеш)
+    // и лимит скачиваний по публичным ссылкам.
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
+    @Column(name = "max_downloads")
+    private Integer maxDownloads;
+
+    @Column(name = "download_count")
+    private Long downloadCount = 0L;
+
     // Каждый файл имеет владельца
     @JsonBackReference
     @ManyToOne(fetch = FetchType.LAZY)
@@ -41,5 +52,14 @@ public class FileEntity {
         this.url = url;
         this.size = size;
         this.uploadTimeLength = uploadTimeLength;
+    }
+
+    public boolean hasPassword() {
+        return passwordHash != null && !passwordHash.isEmpty();
+    }
+
+    // downloadCount может быть null у файлов, созданных до появления счётчика
+    public long downloadCountValue() {
+        return downloadCount == null ? 0L : downloadCount;
     }
 }

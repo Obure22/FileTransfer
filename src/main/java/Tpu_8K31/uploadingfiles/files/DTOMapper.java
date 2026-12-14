@@ -5,6 +5,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class DTOMapper {
     public FilesListDTO createDTO(FileEntity fileEntity){
-        return new FilesListDTO(fileEntity.getId(),fileEntity.getFilename(),fileEntity.getSize(),fileEntity.getDeleteAt());
+        return new FilesListDTO(
+                fileEntity.getId(),
+                fileEntity.getFilename(),
+                fileEntity.getSize(),
+                fileEntity.getDeleteAt(),
+                fileEntity.hasPassword(),
+                fileEntity.getMaxDownloads(),
+                fileEntity.downloadCountValue()
+        );
     }
 }

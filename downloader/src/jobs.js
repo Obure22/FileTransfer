@@ -150,7 +150,6 @@ export class JobManager {
             await fsp.rename(tempPath, finalPath);
 
             job.finished = true;
-            job.status = "DONE";
             job.filename = result.filename;
             job.downloadedBytes = result.size;
             job.totalBytes = result.size;
@@ -175,6 +174,9 @@ export class JobManager {
                 job.error = "Задача была отменена";
                 this.logger.warn(`Job ${job.id} (task ${job.taskId}): backend rejected result, file removed`);
             } else {
+                // Статус DONE выставляем только после того, как backend принял результат и создал файл
+                job.status = "DONE";
+                job.updatedAt = Date.now();
                 this.logger.info(`Job ${job.id} (task ${job.taskId}) done: ${result.filename} (${result.size} bytes)`);
             }
         } catch (err) {

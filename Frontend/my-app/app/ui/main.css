@@ -898,6 +898,150 @@ a.vault-url:hover {
     align-self: flex-start;
 }
 
+/* ---------- Поиск и пагинация списков ---------- */
+
+.list-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 4px 0 12px;
+}
+
+.list-search {
+    flex: 0 1 320px;
+    min-width: 0;
+}
+
+.list-toolbar-count {
+    color: var(--text-muted);
+    font-size: 0.86rem;
+}
+
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+.pagination-info {
+    color: var(--text-muted);
+    font-size: 0.86rem;
+    text-align: center;
+}
+
+.file-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.file-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.file-badge-warn {
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--danger-dark);
+}
+
+.share-block {
+    margin-bottom: 14px;
+}
+
+.share-block .share-link {
+    margin-bottom: 0;
+}
+
+.share-hint {
+    margin-top: 8px;
+    color: var(--text-muted);
+    font-size: 0.86rem;
+}
+
+.form-success {
+    padding: 9px 12px;
+    border: 1px solid rgba(22, 163, 74, 0.3);
+    border-radius: var(--radius-sm);
+    background: rgba(22, 163, 74, 0.08);
+    color: var(--success-dark);
+    font-size: 0.88rem;
+}
+
+/* ---------- Пароль в формах, защита файла, публичная ссылка ---------- */
+
+.password-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.password-row input {
+    flex: 1 1 120px;
+    min-width: 0;
+}
+
+.password-row button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.checkbox-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--text);
+    font-size: 0.88rem;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.checkbox-field input {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    padding: 0;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.checkbox-field input:focus {
+    box-shadow: none;
+}
+
+.modal-wide {
+    max-width: 460px;
+}
+
+.protection-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.share-download-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 460px;
+    margin-top: 20px;
+}
+
 /* ---------- Панели на странице файлов ---------- */
 
 .files-manager {
@@ -967,6 +1111,18 @@ a.vault-url:hover {
 .download-submit {
     flex: 0 0 auto;
     min-height: 42px;
+}
+
+.upload-form-row-protect {
+    align-items: flex-start;
+}
+
+.upload-protect-password {
+    flex: 1 1 100%;
+}
+
+.upload-protect-limit {
+    flex: 1 1 160px;
 }
 
 .upload-progress {
@@ -1433,6 +1589,21 @@ main.center-main .form-error {
 
     .vault-meta dt {
         flex-basis: 64px;
+    }
+
+    .list-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .list-search {
+        flex-basis: auto;
+    }
+
+    .pagination-info {
+        flex-basis: 100%;
+        order: -1;
     }
 }
 

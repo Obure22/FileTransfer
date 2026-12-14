@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatSize } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
+import ProtectionModal from "./ProtectionModal.jsx";
 
 export default function FilePage() {
     const { id } = useParams();
@@ -17,6 +18,7 @@ export default function FilePage() {
     const [shareLink, setShareLink] = useState("");
     // Открытое модальное окно: { question, initial, onOk } либо null
     const [modal, setModal] = useState(null);
+    const [settingsOpen, setSettingsOpen] = useState(false);
 
     useEffect(() => {
         async function load() {
@@ -123,6 +125,15 @@ export default function FilePage() {
     }
     if (!file) return <main><p className="empty-state">Загрузка…</p></main>;
 
+    const limitReached = file.maxDownloads != null && file.downloadCount >= file.maxDownloads;
+    const shareHints = [];
+    if (file.hasPassword) {
+        shareHints.push("Файл защищён паролем — получателю нужно будет его ввести");
+    }
+    if (file.maxDownloads != null) {
+        shareHints.push(`Осталось скачиваний по ссылке: ${Math.max(0, file.maxDownloads - file.downloadCount)} из ${file.maxDownloads}`);
+    }
+
     return (
         <main>
             <div className="page-head">
@@ -139,18 +150,34 @@ export default function FilePage() {
                     <dt>Удалится</dt>
                     <dd>{formatDate(file.deleteAt)}</dd>
                 </div>
+                <div className="profile-row">
+                    <dt>Пароль</dt>
+                    <dd>{file.hasPassword ? "Задан — нужен для скачивания по ссылке" : "Не задан"}</dd>
+                </div>
+                <div className="profile-row">
+                    <dt>Скачано по ссылкам</dt>
+                    <dd>
+                        {file.maxDownloads != null
+                            ? `${file.downloadCount} из ${file.maxDownloads}${limitReached ? " — лимит исчерпан" : ""}`
+                            : `${file.downloadCount} (без ограничений)`}
+                    </dd>
+                </div>
             </dl>
 
             {shareLink && (
-                <div className="share-link" style={{ marginTop: 16, marginBottom: 0 }}>
-                    <a href={shareLink}>{shareLink}</a>
-                    <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>Копировать</button>
+                <div className="share-block" style={{ marginTop: 16 }}>
+                    <div className="share-link" style={{ marginBottom: shareHints.length ? 8 : 0 }}>
+                        <a href={shareLink}>{shareLink}</a>
+                        <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>Копировать</button>
+                    </div>
+                    {shareHints.length > 0 && <p className="share-hint">{shareHints.join(" · ")}</p>}
                 </div>
             )}
 
             <div className="file-actions detail-actions">
                 <button type="button" onClick={handleDownload}>Скачать</button>
                 <button type="button" className="btn-secondary" onClick={handleRename}>Переименовать</button>
+                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>Защита файла</button>
                 <button type="button" className="btn-secondary" onClick={handleShare}>Поделиться</button>
                 <button type="button" className="btn-danger" onClick={handleDelete}>Удалить</button>
             </div>
@@ -161,6 +188,17 @@ export default function FilePage() {
                     initial={modal.initial}
                     onOk={modal.onOk}
                     onCancel={modal.onCancel}
+                />
+            )}
+            {settingsOpen && (
+                <ProtectionModal
+                    file={file}
+                    onClose={() => setSettingsOpen(false)}
+                    onSaved={(updated) => {
+                        setFile(updated);
+                        setSettingsOpen(false);
+                        showToast("Настройки защиты сохранены");
+                    }}
                 />
             )}
         </main>
