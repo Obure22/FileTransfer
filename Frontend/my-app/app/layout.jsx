@@ -8,7 +8,7 @@ export const metadata = {
         default: "Файлообменник",
         template: "%s — Файлообменник",
     },
-    description: "Файлообменник с ограниченным временем жизни файлов",
+    description: "Файлообменник с ограниченным временем жизни файлов и менеджером паролей",
 };
 
 export const viewport = {

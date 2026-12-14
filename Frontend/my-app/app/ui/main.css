@@ -299,7 +299,8 @@ a.btn-secondary:hover {
 
 /* ---------- Поля ввода ---------- */
 
-input {
+input,
+textarea {
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--border);
@@ -310,17 +311,26 @@ input {
     transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-input::placeholder {
+textarea {
+    min-height: 76px;
+    line-height: 1.45;
+    resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
     color: #94a3b8;
 }
 
-input:focus {
+input:focus,
+textarea:focus {
     outline: none;
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
-input:disabled {
+input:disabled,
+textarea:disabled {
     background: var(--surface-alt);
     color: var(--text-muted);
     cursor: not-allowed;
@@ -431,13 +441,461 @@ main.auth-main {
     font-size: 0.93rem;
 }
 
-/* ---------- Главная ---------- */
+/* ---------- Главная: hero-баннер и рекламные карточки ---------- */
 
-.home-actions {
+main.home-main {
     display: flex;
-    gap: 12px;
+    flex-direction: column;
+    gap: 26px;
+    width: min(100% - 32px, var(--container));
+    margin: 28px auto;
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.hero-banner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 36px;
+    overflow: hidden;
+    padding: 44px 48px;
+    border-radius: 20px;
+    background: linear-gradient(120deg, #1d4ed8 0%, #2563eb 46%, #7c3aed 100%);
+    box-shadow: 0 20px 44px -20px rgba(37, 99, 235, 0.7);
+    color: #fff;
+    text-decoration: none;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hero-banner::before,
+.hero-banner::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.hero-banner::before {
+    width: 380px;
+    height: 380px;
+    top: -170px;
+    right: -90px;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 68%);
+}
+
+.hero-banner::after {
+    width: 300px;
+    height: 300px;
+    left: 30%;
+    bottom: -200px;
+    background: radial-gradient(circle, rgba(147, 197, 253, 0.4), rgba(147, 197, 253, 0) 68%);
+}
+
+.hero-banner:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 28px 52px -20px rgba(37, 99, 235, 0.8);
+    text-decoration: none;
+}
+
+.hero-banner:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 3px;
+}
+
+.hero-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    min-width: 0;
+    max-width: 560px;
+}
+
+.hero-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+main.home-main .hero-title {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(1.6rem, 3.4vw, 2.35rem);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+}
+
+.hero-text {
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.hero-features {
+    display: flex;
     flex-wrap: wrap;
-    margin-top: 22px;
+    gap: 8px;
+}
+
+.hero-features li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 0.84rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.hero-features li::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #86efac;
+}
+
+.hero-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+    color: #fff;
+    font-size: 1.05rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.45);
+    text-underline-offset: 5px;
+    transition: text-decoration-color 0.15s ease;
+}
+
+.hero-banner:hover .hero-cta {
+    text-decoration-color: #fff;
+}
+
+.hero-cta-arrow {
+    display: inline-block;
+    font-size: 1.15rem;
+    line-height: 1;
+    transition: transform 0.2s ease;
+}
+
+.hero-banner:hover .hero-cta-arrow {
+    transform: translateX(5px);
+}
+
+.hero-art {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 190px;
+    height: 190px;
+    display: grid;
+    place-items: center;
+}
+
+.hero-art-card {
+    position: absolute;
+    width: 132px;
+    height: 160px;
+    border-radius: 16px;
+}
+
+.hero-art-card-back {
+    transform: translate(30px, -12px) rotate(10deg);
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.hero-art-card-mid {
+    transform: translate(10px, 2px) rotate(4deg);
+    background: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.hero-art-card-front {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px 18px;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 16px 30px -12px rgba(15, 23, 42, 0.5);
+    transform: rotate(-5deg);
+}
+
+.hero-art-icon {
+    display: grid;
+    place-items: center;
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--primary), #7c3aed);
+    color: #fff;
+}
+
+.hero-art-line {
+    display: block;
+    height: 10px;
+    border-radius: 999px;
+    background: #dbe4f3;
+}
+
+.hero-art-line-short {
+    width: 62%;
+    background: #c7d2fe;
+}
+
+/* Рекламные карточки-заглушки (пока баннеры не подключены) */
+
+.ad-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ad-section-title {
+    margin: 0;
+    padding-left: 2px;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.ad-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.ad-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+    min-height: 168px;
+    padding: 24px 20px 20px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.6);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius);
+}
+
+.ad-tag {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(100, 116, 139, 0.12);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.ad-skeleton {
+    display: block;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #e6ebf3 25%, #f4f7fb 50%, #e6ebf3 75%);
+    background-size: 200% 100%;
+    animation: ad-shimmer 1.8s ease-in-out infinite;
+}
+
+.ad-skeleton-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+}
+
+.ad-skeleton-line {
+    height: 12px;
+    width: 72%;
+}
+
+.ad-skeleton-line-short {
+    width: 46%;
+}
+
+@keyframes ad-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+/* ---------- Менеджер паролей ---------- */
+
+.vault-manager {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.vault-manager .page-head {
+    margin-bottom: 0;
+}
+
+.vault-form-panel {
+    scroll-margin-top: 90px;
+}
+
+.vault-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: none;
+    margin: 0;
+}
+
+.vault-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+}
+
+.vault-field-wide {
+    grid-column: 1 / -1;
+}
+
+.vault-password-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.vault-password-row input {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.vault-password-row button {
+    flex: 0 0 auto;
+}
+
+.vault-form-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.vault-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.vault-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.vault-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.vault-item:last-child {
+    border-bottom: none;
+}
+
+.vault-item-main {
+    display: flex;
+    flex: 1 1 320px;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vault-item-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+}
+
+.vault-title {
+    font-size: 1.05rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.vault-url {
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+}
+
+a.vault-url:hover {
+    color: var(--primary);
+}
+
+.vault-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0;
+}
+
+.vault-meta-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.vault-meta dt {
+    flex: 0 0 72px;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.vault-meta dd {
+    margin: 0;
+    min-width: 0;
+    font-size: 0.93rem;
+    overflow-wrap: anywhere;
+}
+
+.vault-password-value code {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-alt);
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.vault-notes {
+    white-space: pre-wrap;
+}
+
+.vault-actions {
+    align-self: flex-start;
 }
 
 /* ---------- Панели на странице файлов ---------- */
@@ -857,6 +1315,14 @@ main.center-main .form-error {
     .panels-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+
+    .ad-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .hero-art {
+        display: none;
+    }
 }
 
 @media (max-width: 640px) {
@@ -932,5 +1398,51 @@ main.center-main .form-error {
         left: 16px;
         right: 16px;
         max-width: none;
+    }
+
+    main.home-main {
+        width: calc(100% - 24px);
+        margin: 16px auto;
+    }
+
+    .hero-banner {
+        padding: 28px 22px;
+        border-radius: 16px;
+    }
+
+    .hero-text {
+        font-size: 0.95rem;
+    }
+
+    .hero-features li {
+        white-space: normal;
+    }
+
+    .ad-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .ad-card {
+        min-height: 132px;
+    }
+
+    .vault-form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .vault-meta dt {
+        flex-basis: 64px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ad-skeleton {
+        animation: none;
+    }
+
+    .hero-banner,
+    .hero-cta-arrow {
+        transition: none;
     }
 }

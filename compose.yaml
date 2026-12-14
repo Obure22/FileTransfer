@@ -11,6 +11,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       DOWNLOADER_URL: http://downloader:8000
       DOWNLOADER_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
+      VAULT_KEY: ${VAULT_KEY:-}
     depends_on:
       db:
         condition: service_healthy
