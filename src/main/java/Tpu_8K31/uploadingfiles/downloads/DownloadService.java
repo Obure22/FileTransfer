@@ -6,6 +6,7 @@ import Tpu_8K31.uploadingfiles.storage.StorageService;
 import Tpu_8K31.uploadingfiles.user.UserEntity;
 import Tpu_8K31.uploadingfiles.user.UserRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -50,6 +51,10 @@ public class DownloadService {
     private final StorageService storageService;
     private final DownloaderClient downloaderClient;
 
+    // При нескольких репликах фоновые задачи запускаются только на реплике-шедулере
+    @Value("${app.scheduling.enabled:true}")
+    private boolean schedulingEnabled;
+
     public DownloadService(
             DownloadTaskRepository taskRepository,
             UserRepository userRepository,
@@ -91,7 +96,7 @@ public class DownloadService {
             throw new DownloadException("Пользователь не найден");
         }
 
-        long active = taskRepository.countByOwnerUsernameAndStatusIn(username, ACTIVE_STATUSES);
+        long active = taskRepository.countByOwnerIdAndStatusIn(user.getId(), ACTIVE_STATUSES);
         if (active >= MAX_ACTIVE_PER_USER) {
             throw new DownloadException("Нельзя запустить больше " + MAX_ACTIVE_PER_USER
                     + " загрузок одновременно — дождитесь завершения текущих");
@@ -120,7 +125,11 @@ public class DownloadService {
 
     @Transactional(readOnly = true)
     public List<DownloadTaskDTO> listTasks(String username) {
-        return taskRepository.findTop20ByOwnerUsernameOrderByIdDesc(username).stream()
+        UserEntity user = userRepository.findByUsername(username);
+        if (user == null) {
+            return List.of();
+        }
+        return taskRepository.findTop20ByOwnerIdOrderByIdDesc(user.getId()).stream()
                 .map(DownloadTaskDTO::from)
                 .toList();
     }
@@ -255,6 +264,9 @@ public class DownloadService {
     @Scheduled(fixedDelay = 60_000)
     @Transactional
     public void cleanupFinishedTasks() {
+        if (!schedulingEnabled) {
+            return;
+        }
         try {
             taskRepository.deleteFinishedBefore(FINISHED_STATUSES, LocalDateTime.now().minusHours(1));
         } catch (Exception e) {
@@ -266,6 +278,9 @@ public class DownloadService {
     @Scheduled(fixedDelay = 60_000)
     @Transactional
     public void failStaleTasks() {
+        if (!schedulingEnabled) {
+            return;
+        }
         LocalDateTime now = LocalDateTime.now();
         List<DownloadTaskEntity> candidates = taskRepository.findByStatusInAndUpdatedAtBefore(
                 ACTIVE_STATUSES, now.minusMinutes(STALE_DOWNLOADING_MINUTES));

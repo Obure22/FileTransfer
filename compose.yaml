@@ -1,42 +1,169 @@
+# FileTransfer — конфигурация для локального запуска (docker compose).
+#
+# Схема:
+#   lb (nginx) ──► backend ×3 (реплики API)            ─┐
+#              └──► frontend ×2 (реплики Next.js)       ├──► Citus: координатор + 3 worker (шардирование)
+#   scheduler (1)      — только фоновые задачи           │
+#   downloader (1)     — фоновое скачивание по ссылке    ┘
+#
+# Одноразовые сервисы при запуске (завершаются с кодом 0):
+#   db-schema      — Hibernate создаёт/обновляет схему (SCHEMA_INIT_ONLY=true)
+#   db-shard-init  — регистрирует worker-узлы и распределяет таблицы по шардам
+#
+# Наружу опубликованы только lb (8080 — API, 3000 — UI) и порт координатора БД (5432, для отладки).
+
+x-backend-env: &backend-env
+  SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME}
+  SPRING_DATASOURCE_USERNAME: ${DB_USER}
+  SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+  FILE_STORAGE_LOCATION: ${FILES_STORAGE}
+  JWT_SECRET: ${JWT_SECRET}
+  DOWNLOADER_URL: http://downloader:8000
+  DOWNLOADER_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
+  VAULT_KEY: ${VAULT_KEY:-}
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65"
+
 services:
-  backend:
-    build: .
+  # ---------------------------------------------------------------------------
+  # Балансировщик нагрузки: единственная публичная точка входа
+  # ---------------------------------------------------------------------------
+  lb:
+    build:
+      context: ./nginx
+    image: filetransfer-lb:latest
+    restart: unless-stopped
+    environment:
+      NGINX_RESOLVER: 127.0.0.11
+      BACKEND_UPSTREAM: backend:8080
+      FRONTEND_UPSTREAM: frontend:3000
     ports:
       - "8080:8080"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME}
-      SPRING_DATASOURCE_USERNAME: ${DB_USER}
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
-      FILE_STORAGE_LOCATION: ${FILES_STORAGE}
-      JWT_SECRET: ${JWT_SECRET}
-      DOWNLOADER_URL: http://downloader:8000
-      DOWNLOADER_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
-      VAULT_KEY: ${VAULT_KEY:-}
+      - "3000:3000"
     depends_on:
-      db:
+      backend:
         condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/nginx-health && wget -q -O /dev/null http://127.0.0.1:3000/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # ---------------------------------------------------------------------------
+  # Backend: 3 реплики API без публикации портов (трафик только через lb)
+  # ---------------------------------------------------------------------------
+  backend:
+    build: .
+    image: filetransfer-backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      SCHEDULING_ENABLED: "false"   # фоновые задачи — только в scheduler
+    depends_on:
+      db-shard-init:
+        condition: service_completed_successfully
     volumes:
       - uploads:${FILES_STORAGE}
+    expose:
+      - "8080"
+    deploy:
+      replicas: 3
+      resources:
+        limits:
+          memory: 768M
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.1 200' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
 
-  # Отдельный сервис фонового скачивания файлов по ссылке.
-  # Наружу порт не публикуется: backend общается с ним по внутренней сети compose,
-  # а готовые файлы сервис кладёт в общий volume uploads.
+  # ---------------------------------------------------------------------------
+  # Scheduler: одна реплика backend, которая выполняет @Scheduled-задачи
+  # (очистка истёкших файлов, watchdog задач скачивания). HTTP-трафик не получает.
+  # ---------------------------------------------------------------------------
+  scheduler:
+    build: .
+    image: filetransfer-backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      SCHEDULING_ENABLED: "true"
+    depends_on:
+      db-shard-init:
+        condition: service_completed_successfully
+    volumes:
+      - uploads:${FILES_STORAGE}
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.1 200' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # ---------------------------------------------------------------------------
+  # Frontend: 2 реплики Next.js без публикации портов (трафик только через lb)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./Frontend/my-app
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      NEXT_TELEMETRY_DISABLED: "1"
+    expose:
+      - "3000"
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ---------------------------------------------------------------------------
+  # Downloader: фоновое скачивание файлов по ссылке (1 реплика: реестр задач
+  # хранится в памяти процесса). Готовые файлы кладёт в общий volume uploads,
+  # о статусах сообщает в backend через lb.
+  # ---------------------------------------------------------------------------
   downloader:
     build:
       context: ./downloader
       dockerfile: Dockerfile
+    restart: unless-stopped
     environment:
       PORT: 8000
       DOWNLOAD_DIR: ${FILES_STORAGE}
       INTERNAL_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
-      BACKEND_CALLBACK_URL: http://backend:8080/api/internal/downloads
+      BACKEND_CALLBACK_URL: http://lb:8080/api/internal/downloads
       MAX_CONCURRENT_DOWNLOADS: ${DOWNLOADER_CONCURRENCY:-2}
       MAX_FILE_SIZE_MB: ${DOWNLOADER_MAX_FILE_SIZE_MB:-1024}
-    depends_on:
-      - backend
     volumes:
       - uploads:${FILES_STORAGE}
-    restart: unless-stopped
+    expose:
+      - "8000"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -44,34 +171,133 @@ services:
       retries: 5
       start_period: 5s
 
+  # ---------------------------------------------------------------------------
+  # Citus: координатор (точка входа для приложения) + 3 worker-узла (шарды)
+  # ---------------------------------------------------------------------------
   db:
-    image: postgres:15
-    restart: always
+    image: citusdata/citus:12.1
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=128MB", "-c", "citus.shard_count=32", "-c", "citus.shard_replication_factor=1", "-c", "work_mem=16MB"]
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-coord-data:/var/lib/postgresql/data
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
+      PGDATA: /var/lib/postgresql/data/pgdata
     ports:
       - "5432:5432"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
 
-  frontend:
-    build:
-      context: ./Frontend/my-app
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+  db-worker-1: &citus-worker
+    image: citusdata/citus:12.1
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=128MB", "-c", "citus.shard_count=32", "-c", "citus.shard_replication_factor=1", "-c", "work_mem=16MB"]
     environment:
-      NODE_ENV: production
-    ports:
-      - "3000:3000"
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+      PGDATA: /var/lib/postgresql/data/pgdata
+      # Соединения между узлами Citus — только по внутренней сети compose
+      # (порт worker-узлов наружу не публикуется)
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db-worker-1-data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  db-worker-2:
+    <<: *citus-worker
+    volumes:
+      - db-worker-2-data:/var/lib/postgresql/data
+
+  db-worker-3:
+    <<: *citus-worker
+    volumes:
+      - db-worker-3-data:/var/lib/postgresql/data
+
+  # ---------------------------------------------------------------------------
+  # Одноразовый сервис: Hibernate создаёт/обновляет схему БД и завершается.
+  # Единственный, кто запускает ddl-auto=update: реплики backend стартуют с ddl-auto=none.
+  # ---------------------------------------------------------------------------
+  db-schema:
+    build: .
+    image: filetransfer-backend:latest
+    restart: "no"
+    environment:
+      <<: *backend-env
+      SCHEMA_INIT_ONLY: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SCHEDULING_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - uploads:${FILES_STORAGE}
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+
+  # ---------------------------------------------------------------------------
+  # Одноразовый сервис: регистрирует узлы Citus и распределяет таблицы по шардам
+  # (идемпотентно, повторный запуск безопасен).
+  # ---------------------------------------------------------------------------
+  db-shard-init:
+    build:
+      context: ./db
+    image: filetransfer-db-init:latest
+    restart: "no"
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+      PGUSER: ${DB_USER}
+      PGDATABASE: ${DB_NAME}
+    command:
+      - psql
+      - -h
+      - db
+      - -v
+      - ON_ERROR_STOP=1
+      - -v
+      - coordinator=db
+      - -v
+      - coordinator_port=5432
+      - -v
+      - workers=db-worker-1,db-worker-2,db-worker-3
+      - -f
+      - /init/sharding.sql
+    depends_on:
+      db:
+        condition: service_healthy
+      db-worker-1:
+        condition: service_healthy
+      db-worker-2:
+        condition: service_healthy
+      db-worker-3:
+        condition: service_healthy
+      db-schema:
+        condition: service_completed_successfully
 
 volumes:
-  db-data:
+  # Прежний одноузловой volume db-data (postgres:15) не используется и не удаляется —
+  # он остаётся на диске с прежними данными (см. README, раздел про шардирование)
+  db-coord-data:
+  db-worker-1-data:
+  db-worker-2-data:
+  db-worker-3-data:
   uploads:

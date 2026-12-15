@@ -5,5 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface VaultEntryRepository extends JpaRepository<VaultEntryEntity, Long> {
-    List<VaultEntryEntity> findByOwnerUsernameOrderByUpdatedAtDescIdDesc(String username);
+    // ownerId — колонка распределения Citus: выборка записей пользователя идёт на один шард
+    List<VaultEntryEntity> findByOwnerIdOrderByUpdatedAtDescIdDesc(Long ownerId);
 }

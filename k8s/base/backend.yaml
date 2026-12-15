@@ -1,0 +1,181 @@
+# ===========================================================================
+# Backend API: 3 реплики за балансировщиком lb, без публикации наружу
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+    tier: api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+        tier: api
+    spec:
+      terminationGracePeriodSeconds: 40
+      initContainers:
+        # Ждём, пока Job'ы db-schema и db-shard-init создадут схему и распределят таблицы
+        - name: wait-db-bootstrap
+          image: filetransfer-db-init:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_PASSWORD
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_USER
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_NAME
+          command:
+            - sh
+            - -c
+            - |
+              i=0
+              until [ "$(psql -h citus-coordinator -tAc "SELECT 1 FROM pg_dist_partition WHERE logicalrelid = 'public.files'::regclass AND partmethod = 'h'" 2>/dev/null | tr -d '[:space:]')" = "1" ]; do
+                i=$((i+1)); [ "$i" -gt 300 ] && echo "schema/sharding is not initialized" && exit 1
+                sleep 2
+              done
+        # Права на общий volume uploads для пользователя backend-образа (uid 10001)
+        - name: fix-uploads-perms
+          image: filetransfer-backend:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "mkdir -p /uploads && chown -R 10001:10001 /uploads"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      containers:
+        - name: backend
+          image: filetransfer-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: app-secrets
+          env:
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_PASSWORD
+            # схемой управляет Job db-schema — реплики не должны менять её параллельно
+            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
+              value: none
+            # фоновые задачи выполняет только Deployment scheduler
+            - name: SCHEDULING_ENABLED
+              value: "false"
+          # Старт JVM под нагрузкой или на медленном диске может занимать больше минуты:
+          # даём до 5 минут на запуск, а liveness/readiness — с запасом по таймауту.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              # даём kube-proxy/nginx время убрать под из балансировки до остановки JVM
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: backend
+                topologyKey: kubernetes.io/hostname
+---
+# Headless Service: DNS отдаёт адреса всех готовых реплик — nginx (lb) сам
+# балансирует запросы между подами (least_conn) и следит за изменениями адресов
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  clusterIP: None
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: backend

@@ -34,7 +34,11 @@ public class VaultService {
 
     @Transactional(readOnly = true)
     public List<VaultEntryDTO> list(String username) {
-        return vaultRepository.findByOwnerUsernameOrderByUpdatedAtDescIdDesc(username).stream()
+        UserEntity user = userRepository.findByUsername(username);
+        if (user == null) {
+            return List.of();
+        }
+        return vaultRepository.findByOwnerIdOrderByUpdatedAtDescIdDesc(user.getId()).stream()
                 .map(VaultEntryDTO::from)
                 .toList();
     }

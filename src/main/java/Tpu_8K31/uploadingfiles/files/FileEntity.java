@@ -41,7 +41,9 @@ public class FileEntity {
     // Каждый файл имеет владельца
     @JsonBackReference
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "owner_id", nullable = false) // колонка в таблице files
+    // owner_id — колонка распределения Citus: владелец файла никогда не меняется,
+    // поэтому Hibernate не должен включать owner_id в UPDATE
+    @JoinColumn(name = "owner_id", nullable = false, updatable = false) // колонка в таблице files
     private UserEntity owner;
 
     public FileEntity() {}

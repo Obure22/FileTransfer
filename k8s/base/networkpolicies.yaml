@@ -1,0 +1,306 @@
+# ===========================================================================
+# NetworkPolicy: сегментация трафика между компонентами (defense in depth).
+# По умолчанию запрещены весь входящий и весь исходящий трафик подов namespace;
+# ниже явно разрешены только необходимые направления.
+# Пробы kubelet (с ноды) политиками не блокируются.
+# ===========================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# DNS (kube-dns) нужен всем подам namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# --- lb --------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-lb-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: lb
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-lb-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: lb
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: backend
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# --- backend / scheduler -----------------------------------------------------
+# API принимает трафик только от балансировщика; callback-и downloader идут через lb
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: lb
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# backend и scheduler ходят в Citus (5432) и в downloader (8000)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [backend, scheduler]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [citus-coordinator, citus-worker]
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: downloader
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# --- frontend ----------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: lb
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# --- downloader --------------------------------------------------------------
+# Задачи ставит и отменяет backend/scheduler; наружу downloader ходит только
+# в интернет (80/443) и в lb (callback-и)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-downloader-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: downloader
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [backend, scheduler]
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-downloader-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: downloader
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: lb
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+---
+# --- Citus -------------------------------------------------------------------
+# Координатор: прикладные поды, Job'ы инициализации и worker-узлы
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-citus-coordinator-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: citus-coordinator
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [backend, scheduler, db-schema, db-shard-init, citus-worker, citus-coordinator]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# Worker-узлы: только координатор, другие worker-ы (ребалансировка/репликация)
+# и Job db-shard-init (проверка готовности узлов)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-citus-worker-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: citus-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [citus-coordinator, citus-worker, db-shard-init]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-citus-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [citus-coordinator, citus-worker]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [citus-coordinator, citus-worker]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# Job'ы инициализации БД: db-schema -> координатор;
+# db-shard-init -> координатор + worker-узлы (ожидание готовности + метаданные)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-db-init-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [db-schema, db-shard-init]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: citus-coordinator
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: citus-worker
+      ports:
+        - protocol: TCP
+          port: 5432

@@ -1,0 +1,125 @@
+# ===========================================================================
+# Downloader: фоновое скачивание файлов по ссылке.
+# Одна реплика: реестр задач (jobId -> job) хранится в памяти процесса, поэтому
+# горизонтальное масштабирование требует внешнего реестра задач. Масштабируется
+# по производительности через MAX_CONCURRENT_DOWNLOADS.
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: downloader
+  labels:
+    app: downloader
+    tier: worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: downloader
+  template:
+    metadata:
+      labels:
+        app: downloader
+        tier: worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: fix-uploads-perms
+          image: filetransfer-downloader:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "mkdir -p /uploads && chown -R 10001:10001 /uploads"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      containers:
+        - name: downloader
+          image: filetransfer-downloader:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: PORT
+              value: "8000"
+            - name: DOWNLOAD_DIR
+              value: /uploads
+            - name: INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DOWNLOADER_TOKEN
+            # callback-и идут через балансировщик: он найдёт живую реплику backend
+            - name: BACKEND_CALLBACK_URL
+              value: http://lb:8080/api/internal/downloads
+            - name: MAX_CONCURRENT_DOWNLOADS
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: DOWNLOADER_CONCURRENCY
+            - name: MAX_FILE_SIZE_MB
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: DOWNLOADER_MAX_FILE_SIZE_MB
+          # Старт под нагрузкой (образ Node грузится долго) может занять больше минуты —
+          # стартап-проба не даёт liveness убить контейнер во время запуска (до 5 минут).
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: downloader
+  labels:
+    app: downloader
+spec:
+  selector:
+    app: downloader
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -15,8 +15,10 @@ public interface FileRepository extends JpaRepository<FileEntity, Long> {
 
     // Атомарно увеличивает счётчик скачиваний, только если лимит ещё не исчерпан.
     // Возвращает 1 при успехе и 0, если лимит достигнут (или файла нет).
+    // ownerId — колонка распределения Citus: запрос уходит ровно на один шард.
     @Modifying(flushAutomatically = true)
     @Query("update FileEntity f set f.downloadCount = coalesce(f.downloadCount, 0) + 1 " +
-            "where f.id = :id and (f.maxDownloads is null or coalesce(f.downloadCount, 0) < f.maxDownloads)")
-    int incrementDownloadCountIfAllowed(@Param("id") Long id);
+            "where f.id = :id and f.owner.id = :ownerId " +
+            "and (f.maxDownloads is null or coalesce(f.downloadCount, 0) < f.maxDownloads)")
+    int incrementDownloadCountIfAllowed(@Param("id") Long id, @Param("ownerId") Long ownerId);
 }

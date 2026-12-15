@@ -21,7 +21,7 @@ public class VaultEntryEntity {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "owner_id", nullable = false)
+    @JoinColumn(name = "owner_id", nullable = false, updatable = false)
     private UserEntity owner;
 
     @Column(nullable = false, length = 200)

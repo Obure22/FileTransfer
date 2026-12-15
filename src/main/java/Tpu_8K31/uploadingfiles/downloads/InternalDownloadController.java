@@ -3,6 +3,7 @@ package Tpu_8K31.uploadingfiles.downloads;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -36,11 +37,17 @@ public class InternalDownloadController {
         if (internalToken.length == 0 || !MessageDigest.isEqual(internalToken, provided)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("ok", false, "error", "unauthorized"));
         }
-        return switch (downloadService.handleStatus(taskId, payload)) {
-            case OK -> ResponseEntity.ok(Map.of("ok", true));
-            case NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false));
-            case CONFLICT -> ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("ok", false));
-            case BAD_REQUEST -> ResponseEntity.badRequest().body(Map.of("ok", false));
-        };
+        try {
+            return switch (downloadService.handleStatus(taskId, payload)) {
+                case OK -> ResponseEntity.ok(Map.of("ok", true));
+                case NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false));
+                case CONFLICT -> ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("ok", false));
+                case BAD_REQUEST -> ResponseEntity.badRequest().body(Map.of("ok", false));
+            };
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // Гонка: пока шёл callback, задачу удалили (пользователь отменил/удалил загрузку).
+            // Для downloader это устаревшее событие — как будто задача уже не найдена.
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false));
+        }
     }
 }

@@ -10,12 +10,15 @@
 
 Загруженный файл можно **защитить паролем** и **ограничить числом скачиваний по публичной ссылке**: получатель ссылки вводит пароль и видит, сколько скачиваний осталось. Владелец может менять эти настройки в любой момент на странице файла. Списки файлов и паролей разбиты на страницы и имеют поиск по названию.
 
+Инфраструктура рассчитана на высокую нагрузку: реплики API и фронтенда за балансировщиком nginx, фоновые задачи вынесены в отдельный `scheduler`, база данных шардирована через Citus (координатор + 3 worker-узла), а стек разворачивается как в Docker Compose, так и в Kubernetes (kustomize, overlays `local` и `prod`).
+
 ## Стек
 
-- **Бэкенд:** Java 25, Spring Boot 3.5, PostgreSQL 15, JWT (в HttpOnly-cookie), BCrypt, Lombok, Maven
+- **Бэкенд:** Java 25, Spring Boot 3.5, PostgreSQL 16 / Citus 12.1 (шардирование), JWT (в HttpOnly-cookie), BCrypt, Lombok, Maven
 - **Сервис скачивания по ссылке:** Node.js 22 (без внешних зависимостей), отдельный контейнер `downloader`
 - **Фронтенд:** Next.js 16 (App Router), React 19
-- **Инфраструктура:** Docker Compose (backend + downloader + db + frontend)
+- **Балансировщик:** nginx 1.27 (`least_conn`, динамическое переразрешение DNS, rate limiting, health-проверки)
+- **Инфраструктура:** Docker Compose; Kubernetes (kustomize: base + overlays `local`/`prod`), Citus, NetworkPolicy, PDB, HPA (prod)
 
 ## Запуск
 
@@ -40,6 +43,68 @@
    ```
 
    Фронтенд: http://localhost:3000, API: http://localhost:8080
+
+   Поднимаются: `lb` (nginx, порты 8080/3000), `backend` ×3, `scheduler` (фоновые задачи), `frontend` ×2, `downloader`, координатор Citus и 3 worker-узла (`db-worker-1..3`). Одноразовые сервисы `db-schema` и `db-shard-init` создают схему и распределяют таблицы по шардам, после чего стартуют реплики backend. Первый запуск занимает несколько минут.
+
+   Прежний том `db-data` от одноузловой PostgreSQL 15 не используется и не удаляется. Старые данные можно перенести через `pg_dump` и `psql` в координатор `db` (в том числе после шардирования — Citus сам разложит вставки по шардам).
+
+### Kubernetes
+
+Манифесты лежат в `k8s/` (kustomize):
+
+- `k8s/base` — namespace `filetransfer`, ConfigMap/Secret, PVC, Citus (координатор + StatefulSet из 3 worker-узлов), Job'ы `db-schema`/`db-shard-init`, `backend` ×3, `scheduler`, `frontend` ×2, `downloader`, `lb`, NetworkPolicy;
+- `k8s/overlays/local` — запуск в Docker Desktop Kubernetes / kind на одной ноде;
+- `k8s/overlays/prod` — пример для production: HPA, Ingress, образы из registry, увеличенные реплики и требования к отказоустойчивости.
+
+Запуск в Docker Desktop Kubernetes:
+
+```
+docker compose build          # собирает образы filetransfer-*:latest (lb, backend, frontend, downloader, db-init)
+kubectl apply -k k8s/overlays/local
+kubectl -n filetransfer port-forward svc/lb 8080:8080 3000:3000
+```
+
+UI — http://localhost:3000, API — http://localhost:8080.
+
+- Образы `filetransfer-*:latest` собираются локально и доступны Docker Desktop Kubernetes без registry (`imagePullPolicy: IfNotPresent`). Для kind с другим Docker-демоном загрузите образы (`kind load docker-image ...`) или используйте overlay `prod` с registry.
+- Job'ы `db-schema` и `db-shard-init` идемпотентны. Так как шаблон Job в Kubernetes неизменяем, перед повторным `kubectl apply -k` после правки их манифестов удалите завершённые Job'ы: `kubectl -n filetransfer delete job db-schema db-shard-init` — они создадутся заново.
+- Секреты в `k8s/base/secrets.env` — демонстрационные заглушки; для production используйте собственный Secret (SealedSecret / External Secrets / Vault) и уберите `secretGenerator` из base.
+- PVC `uploads` в локальном кластере — `ReadWriteOnce` (local-path, одна нода). Для multi-node нужен RWX StorageClass (NFS, CephFS, EFS и т.п.).
+- В Docker Desktop Kubernetes внешний `LoadBalancer` с хоста недоступен, поэтому по умолчанию `lb` — `ClusterIP` и используется `port-forward`; для prod-кластера есть `Ingress` в overlay.
+- Изменения шаблонов подов (например, лимитов/проб) применяются rolling update'ом; у `scheduler` и `downloader` стратегия `Recreate` (единственный экземпляр).
+
+### Балансировка нагрузки
+
+- Наружу публикуется только `lb` (nginx): 8080 — API, 3000 — UI. `backend` и `frontend` — headless-Service'ы, их адреса nginx переразрешает по DNS каждые 10 секунд (`resolver ... valid=10s`, `server ... resolve`), поэтому реплики можно масштабировать без перезагрузки nginx.
+- Распределение запросов — `least_conn` (наименее загруженная реплика) с keepalive-пулами; при сбое соединения/502/503/504 запрос повторяется на другую реплику (`proxy_next_upstream`, до 2 попыток), неидемпотентные методы повторно не отправляются.
+- Для скачивания по публичной ссылке (`/api/share/{token}/download`) используется отдельный upstream с `hash $uri`: все запросы одного токена попадают в одну реплику, чтобы счётчик неудачных попыток пароля (10 за 5 минут) был согласован.
+- Загрузка файлов идёт без буферизации тела на диске nginx (`proxy_request_buffering off`), ограничено число одновременных загрузок с IP; для логина/регистрации и share-ссылок включены `limit_req` (защита от перебора и флуда).
+- Проверки: `/healthz` (liveness, возвращает имя пода-инстанса — удобно проверять распределение запросов), `/readyz` (readiness, проверяет доступность БД), `/nginx-health` у балансировщика.
+- В Kubernetes пробы имеют увеличенные таймауты/пороги (startup — до 5 минут), чтобы медленный старт JVM/Next.js под нагрузкой не приводил к рестарт-циклу.
+
+### Шардирование базы данных (Citus)
+
+Используется Citus 12.1 (PostgreSQL 16): координатор хранит метаданные и принимает запросы приложения, три worker-узла хранят данные. Таблицы распределены по `owner_id` — все данные одного пользователя лежат на одном шарде и выборки списков пользователя идут на один worker:
+
+| Таблица | Тип в Citus |
+|---------|-------------|
+| `users` | reference-таблица (полная копия на каждом узле) |
+| `files`, `shares`, `vault_entries`, `download_tasks` | distributed по `owner_id`, colocated друг с другом |
+
+- `citus.shard_count=32`, `citus.shard_replication_factor=1` (репликация средствами Citus не включена; отказоустойчивость обеспечивается резервным копированием PVC/кластера).
+- Скрипт `db/sharding.sql` идемпотентен: регистрирует координатор и worker-узлы, снимает несовместимые с шардированием ограничения, создаёт reference-таблицу `users`, распределяет таблицы и возвращает составные FK/PK с `owner_id`. Его выполняет Job `db-shard-init` (в compose — сервис `db-shard-init`).
+- Схему создаёт только Job `db-schema` (`SCHEMA_INIT_ONLY=true`, `ddl-auto=update`); реплики backend и scheduler работают с `ddl-auto=none`, чтобы не менять схему параллельно.
+- Проверка распределения:
+
+  ```
+  kubectl -n filetransfer exec deploy/citus-coordinator -- \
+    psql -U fileuser -d filedb -c "SELECT table_name, citus_table_type, distribution_column, shard_count FROM citus_tables;"
+  kubectl -n filetransfer exec deploy/citus-coordinator -- \
+    psql -U fileuser -d filedb -c "SELECT nodename, nodeport, isactive FROM pg_dist_node;"
+  ```
+
+- При добавлении нового worker-узла можно перебалансировать шарды: `SELECT rebalance_table_shards();` (Citus 12.1 умеет онлайн-ребалансировку).
+- Внимание: менять ключ распределения (`owner_id`) после шардирования нельзя без пересоздания таблиц; все запросы в коде фильтруют данные по `owner_id`/`id` так, чтобы Citus мог маршрутизировать их на один шард.
 
 **Локально без Docker:** JDK 25 + PostgreSQL; переменные окружения `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `FILE_STORAGE_LOCATION`, `JWT_SECRET`, `DOWNLOADER_URL`, `DOWNLOADER_TOKEN`; бэкенд — `./mvnw spring-boot:run`, фронтенд — `cd Frontend/my-app && npm install && npm run dev`. Для скачивания по ссылке дополнительно запустить `cd downloader && INTERNAL_TOKEN=... DOWNLOAD_DIR=... node src/server.js`.
 
@@ -141,6 +206,12 @@ downloader/   — отдельный сервис фонового скачив�
   src/fetchToFile.js — потоковая загрузка, редиректы, имя файла, лимиты
   src/ssrf.js       — проверка URL и IP (защита от SSRF)
   test/             — тесты (node --test)
+nginx/        — Dockerfile и шаблон конфигурации балансировщика (least_conn, rate limiting, health)
+db/           — Dockerfile и sharding.sql (Citus: регистрация узлов, распределение таблиц по owner_id)
+k8s/
+  base/       — namespace, configmaps, Citus, Job'ы db-schema/db-shard-init, backend/scheduler/frontend/downloader/lb, PVC, NetworkPolicy, kustomization
+  overlays/local — Docker Desktop Kubernetes / kind (одна нода, ClusterIP + port-forward)
+  overlays/prod  — пример для production: HPA, Ingress, registry-образы, увеличенные реплики
 Frontend/my-app/app/
   page.jsx          — главная: hero-баннер (клик → «Мои файлы») и сетка пустых карточек под будущие рекламные баннеры
   login/, register/ — вход и регистрация
@@ -155,6 +226,8 @@ Frontend/my-app/app/
 
 - `cd downloader && node --test` — тесты загрузчика (SSRF, имена файлов, редиректы, лимиты, отмена, callback-и).
 - `./mvnw test` — тесты бэкенда.
+- `kubectl kustomize k8s/overlays/local > /dev/null` и `kubectl kustomize k8s/overlays/prod > /dev/null` — валидация kustomize-оверлеев.
+- После развёртывания в Kubernetes: `kubectl -n filetransfer get pods` (все `Running`/`Ready`), `curl http://localhost:8080/healthz` (через `port-forward`; в ответе `instance` — имя пода) и `curl http://localhost:8080/readyz`.
 
 ## Безопасность
 
@@ -169,3 +242,7 @@ Frontend/my-app/app/
 - Пароли менеджера паролей шифруются AES-256-GCM (случайный IV на запись, аутентификация целостности), в API списка не отдаются, ответ с расшифрованным паролем не кешируется; записи доступны только владельцу.
 - Пароль файла хранится только как BCrypt-хеш и никогда не возвращается в API (в списке и информации о файле есть лишь флаг `hasPassword`); проверка пароля на публичной ссылке ограничена по числу попыток (10 за 5 минут), ответы со скачиванием не кешируются (`no-store`).
 - Менять пароль и лимит файла, сбрасывать счётчик может только владелец; чужие файлы возвращают 403.
+- В Kubernetes действует сетевая сегментация: `default-deny-all` для namespace, разрешены только нужные направления (lb → backend/frontend, backend/scheduler → Citus и downloader, downloader → интернет по 80/443 с исключением приватных диапазонов, координатор ↔ worker-узлы). Подключаться к БД и downloader снаружи кластера нельзя.
+- Контейнеры запускаются не от root (uid 10001/1000), с `allowPrivilegeEscalation: false` и `capabilities.drop: [ALL]`; схема БД меняется только одноразовым Job'ом `db-schema`.
+- Балансировщик ограничивает частоту запросов на логин/регистрацию, share-ссылки и API, число одновременных загрузок с одного IP и размер тела запроса (110 МБ).
+- `POSTGRES_HOST_AUTH_METHOD=trust` у worker-узлов Citus допустим только потому, что их порт не публикуется наружу и доступ ограничен NetworkPolicy; в production используйте парольную аутентификацию и TLS между узлами.

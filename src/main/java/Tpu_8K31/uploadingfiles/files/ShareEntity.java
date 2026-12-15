@@ -22,6 +22,12 @@ public class ShareEntity {
     @Column(nullable = false, unique = true)
     private String token;
 
+    // Владелец файла (денормализовано): колонка распределения при шардировании Citus.
+    // Ссылки лежат на том же шарде, что и файл, поэтому файл и его ссылки всегда
+    // обрабатываются одним worker-узлом. Заполняется из file.owner при создании.
+    @Column(name = "owner_id", updatable = false)
+    private Long ownerId;
+
     // Ссылка всегда указывает на конкретный файл
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "file_id", nullable = false)
@@ -35,6 +41,7 @@ public class ShareEntity {
     public ShareEntity(FileEntity file, Long minutes) {
         this.token = UUID.randomUUID().toString();
         this.file = file;
+        this.ownerId = file.getOwner() != null ? file.getOwner().getId() : null;
         this.expiresAt = LocalDateTime.now().plusMinutes(minutes);
     }
 

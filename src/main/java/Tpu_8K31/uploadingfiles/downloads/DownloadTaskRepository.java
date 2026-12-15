@@ -12,10 +12,13 @@ import java.util.List;
 
 public interface DownloadTaskRepository extends JpaRepository<DownloadTaskEntity, Long> {
 
-    List<DownloadTaskEntity> findTop20ByOwnerUsernameOrderByIdDesc(String username);
+    // Запросы по ownerId (колонка распределения Citus) уходят на один шард
+    List<DownloadTaskEntity> findTop20ByOwnerIdOrderByIdDesc(Long ownerId);
 
-    long countByOwnerUsernameAndStatusIn(String username, Collection<DownloadTaskStatus> statuses);
+    long countByOwnerIdAndStatusIn(Long ownerId, Collection<DownloadTaskStatus> statuses);
 
+    // Запросы ниже без колонки распределения — сознательно обходят все шарды:
+    // cleanup и watchdog работают по всем задачам сразу
     List<DownloadTaskEntity> findByStatusInAndUpdatedAtBefore(Collection<DownloadTaskStatus> statuses, LocalDateTime before);
 
     @Modifying

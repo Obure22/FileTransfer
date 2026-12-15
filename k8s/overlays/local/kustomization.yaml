@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Локальный кластер (Docker Desktop Kubernetes / kind, одна нода).
+# Образы собираются локально (filetransfer-*:latest) и подтягиваются кластером
+# через встроенное зеркало Docker Desktop.
+#
+# Доступ к приложению (Service lb — ClusterIP):
+#   kubectl -n filetransfer port-forward svc/lb 8080:8080 3000:3000
+#   затем API — http://localhost:8080, UI — http://localhost:3000
+#
+# Сервис lb можно переключить на LoadBalancer (patches ниже), но в Docker Desktop
+# Kubernetes внешний IP LoadBalancer в этой среде оказался недоступен с хоста,
+# поэтому по умолчанию используется перенаправление портов.
+resources:
+  - ../../base

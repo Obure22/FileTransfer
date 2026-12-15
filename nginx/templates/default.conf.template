@@ -1,0 +1,195 @@
+# FileTransfer: входная точка (reverse proxy + балансировщик нагрузки).
+#
+# Это шаблон: при старте контейнера официальный entrypoint nginx выполняет
+# envsubst и кладёт результат в /etc/nginx/conf.d/default.conf.
+# Подставляются переменные окружения:
+#   NGINX_RESOLVER     DNS-резолвер для динамического переразрешения имён upstream
+#   BACKEND_UPSTREAM   хост:порт реплик backend  (например backend:8080)
+#   FRONTEND_UPSTREAM  хост:порт реплик frontend (например frontend:3000)
+#
+# Реплики находятся через DNS (в compose — DNS Docker, в Kubernetes — headless
+# Service): nginx периодически переразрешает имя и сам добавляет/удаляет адреса
+# подов, а least_conn распределяет запросы по наименее загруженным репликам.
+
+resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+resolver_timeout 5s;
+
+# Формат лога: кроме стандартных полей пишет реплику, обслужившую запрос
+# (upstream=), и тайминги — удобно для отладки балансировки и поиска медленных реплик.
+log_format ft_main '$remote_addr - $remote_user [$time_local] "$request" '
+                   '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                   'upstream=$upstream_addr rt=$request_time urt=$upstream_response_time';
+
+# Ограничение частоты запросов (per-IP), общее для всех worker-процессов nginx
+limit_req_zone $binary_remote_addr zone=zone_auth:10m rate=15r/s;
+limit_req_zone $binary_remote_addr zone=zone_share:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=zone_api:10m rate=200r/s;
+limit_conn_zone $binary_remote_addr zone=zone_conn:10m;
+
+upstream backend_upstream {
+    zone backend_upstream 64k;
+    least_conn;
+    server ${BACKEND_UPSTREAM} resolve max_fails=3 fail_timeout=10s;
+    keepalive 64;
+    keepalive_requests 1000;
+    keepalive_time 60s;
+}
+
+upstream frontend_upstream {
+    zone frontend_upstream 64k;
+    least_conn;
+    server ${FRONTEND_UPSTREAM} resolve max_fails=3 fail_timeout=10s;
+    keepalive 32;
+    keepalive_requests 1000;
+    keepalive_time 60s;
+}
+
+# Отдельный upstream для скачивания по публичным ссылкам: hash по URL
+# (токен ссылки в пути) — все запросы одного токена попадают на одну и ту же
+# реплику backend. Это нужно для счётчика неудачных попыток пароля, который
+# хранится в памяти реплики (защита от перебора пароля к ссылке).
+# Вариант hash $uri consistent в nginx 1.27.5 с resolve на практике распределял
+# запросы одного URI по разным репликам, поэтому используется обычный hash.
+# При изменении состава реплик сопоставление токен → реплика частично меняется —
+# это осознанный компромисс; строгий глобальный лимит требует общего хранилища (Redis).
+upstream backend_share_upstream {
+    zone backend_share_upstream 64k;
+    hash $uri;
+    server ${BACKEND_UPSTREAM} resolve max_fails=3 fail_timeout=10s;
+    keepalive 32;
+    keepalive_requests 1000;
+    keepalive_time 60s;
+}
+
+# ---------------------------------------------------------------------------
+# API: http://<host>:8080  ->  реплики backend
+# ---------------------------------------------------------------------------
+server {
+    listen 8080;
+    server_name _;
+
+    # Большие файлы: до 100 МБ (лимит backend) + запас на multipart-обёртку
+    client_max_body_size 110m;
+    client_body_timeout 120s;
+    send_timeout 120s;
+
+    # Общие заголовки проксирования (наследуются всеми location)
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header Connection "";
+
+    proxy_connect_timeout 3s;
+    proxy_send_timeout 300s;
+    proxy_read_timeout 300s;
+
+    # Повтор запроса на другую реплику при сбое соединения/502/503/504.
+    # Неидемпотентные POST/PUT/PATCH повторно не отправляются (поведение nginx по умолчанию).
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Проверка готовности через балансировщик
+    location = /readyz {
+        access_log off;
+        proxy_pass http://backend_upstream;
+    }
+
+    location = /healthz {
+        access_log off;
+        proxy_pass http://backend_upstream;
+    }
+
+    # Загрузка файлов: тело запроса не буферизуется на диске nginx, а сразу идёт
+    # в backend; ограничиваем число одновременных загрузок с одного IP
+    location = /api/upload {
+        proxy_request_buffering off;
+        limit_conn zone_conn 20;
+        limit_conn_status 429;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_pass http://backend_upstream;
+    }
+
+    # Вход и регистрация: защита от перебора на уровне балансировщика
+    location ~ ^/api/(login|users/register)$ {
+        limit_req zone=zone_auth burst=30 nodelay;
+        limit_req_status 429;
+        proxy_pass http://backend_upstream;
+    }
+
+    # Скачивание по публичной ссылке: hash по URL — запросы одного
+    # токена всегда идут на одну реплику (общий счётчик попыток пароля)
+    location ~ ^/api/share/[^/]+/download$ {
+        limit_req zone=zone_share burst=60 nodelay;
+        limit_req_status 429;
+        proxy_pass http://backend_share_upstream;
+    }
+
+    # Публичные ссылки: информация о файле, ввод пароля, скачивание
+    location /api/share/ {
+        limit_req zone=zone_share burst=60 nodelay;
+        limit_req_status 429;
+        proxy_pass http://backend_upstream;
+    }
+
+    # Остальные методы API
+    location /api/ {
+        limit_req zone=zone_api burst=400 nodelay;
+        limit_req_status 429;
+        proxy_pass http://backend_upstream;
+    }
+
+    location / {
+        return 404;
+    }
+
+    access_log /var/log/nginx/access.log ft_main;
+    error_log /var/log/nginx/error.log warn;
+}
+
+# ---------------------------------------------------------------------------
+# Веб-интерфейс: http://<host>:3000  ->  реплики frontend (Next.js)
+# ---------------------------------------------------------------------------
+server {
+    listen 3000;
+    server_name _;
+
+    client_max_body_size 10m;
+    send_timeout 120s;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header Connection "";
+
+    proxy_connect_timeout 3s;
+    proxy_send_timeout 120s;
+    proxy_read_timeout 120s;
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        proxy_pass http://frontend_upstream;
+    }
+
+    access_log /var/log/nginx/access.log ft_main;
+    error_log /var/log/nginx/error.log warn;
+}

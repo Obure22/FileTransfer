@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  # DB_NAME должен совпадать с filedb в app-secrets (иначе поправьте URL)
+  SPRING_DATASOURCE_URL: jdbc:postgresql://citus-coordinator:5432/filedb
+  FILE_STORAGE_LOCATION: /uploads
+  DOWNLOADER_URL: http://downloader:8000
+  DOWNLOADER_CONCURRENCY: "4"
+  DOWNLOADER_MAX_FILE_SIZE_MB: "1024"
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
+  NEXT_TELEMETRY_DISABLED: "1"
+---
+# Настройки nginx-балансировщика: DNS-резолвер кластера и полные имена
+# headless-Service'ов реплик backend/frontend
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lb-config
+data:
+  NGINX_RESOLVER: kube-dns.kube-system.svc.cluster.local
+  BACKEND_UPSTREAM: backend.filetransfer.svc.cluster.local:8080
+  FRONTEND_UPSTREAM: frontend.filetransfer.svc.cluster.local:3000

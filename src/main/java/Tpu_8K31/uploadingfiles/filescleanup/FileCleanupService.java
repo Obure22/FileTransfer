@@ -5,6 +5,7 @@ import Tpu_8K31.uploadingfiles.files.FileRepository;
 import Tpu_8K31.uploadingfiles.files.ShareRepository;
 import Tpu_8K31.uploadingfiles.storage.StorageService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +19,10 @@ public class FileCleanupService {
     private final ShareRepository shareRepository;
     private final StorageService storageService;
 
+    // При нескольких репликах фоновые задачи запускаются только на реплике-шедулере
+    @Value("${app.scheduling.enabled:true}")
+    private boolean schedulingEnabled;
+
     public FileCleanupService(FileRepository fileRepository, ShareRepository shareRepository, StorageService storageService) {
         this.fileRepository = fileRepository;
         this.shareRepository = shareRepository;
@@ -26,6 +31,9 @@ public class FileCleanupService {
 
     @Scheduled(fixedRate = 60000)
     public void deleteExpiredFiles(){
+        if (!schedulingEnabled) {
+            return;
+        }
         List<FileEntity> expiredFiles = fileRepository.findByDeleteAtBefore(LocalDateTime.now());
 
         for (FileEntity file : expiredFiles){

@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: filetransfer
+
+resources:
+  - namespace.yaml
+  - configmaps.yaml
+  - pvc-uploads.yaml
+  - citus.yaml
+  - jobs-db.yaml
+  - backend.yaml
+  - scheduler.yaml
+  - frontend.yaml
+  - downloader.yaml
+  - lb.yaml
+  - networkpolicies.yaml
+
+# Secret app-secrets генерируется из secrets.env (демо-значения-заглушки).
+# Для production переопределите секрет в overlay (см. k8s/overlays/prod).
+secretGenerator:
+  - name: app-secrets
+    envs:
+      - secrets.env
+
+generatorOptions:
+  disableNameSuffixHash: true

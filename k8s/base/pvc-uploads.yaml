@@ -1,0 +1,15 @@
+# Общее хранилище загруженных файлов для реплик backend, scheduler и downloader.
+# В локальном кластере (одна нода, local-path provisioner) достаточно ReadWriteOnce:
+# том монтируется во все поды, которые живут на этой ноде.
+# Для multi-node кластера нужен RWX-класс (NFS, CephFS, EFS, Azure Files и т.п.) —
+# укажите storageClassName в overlay.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi

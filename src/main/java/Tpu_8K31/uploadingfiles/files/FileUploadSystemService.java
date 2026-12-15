@@ -219,7 +219,8 @@ public class FileUploadSystemService implements FileUploadService {
         }
 
         // Счётчик увеличивается атомарно и только если лимит не исчерпан
-        int updated = fileRepository.incrementDownloadCountIfAllowed(fileEntity.getId());
+        // (ownerId в условии — колонка распределения Citus, запрос идёт на один шард)
+        int updated = fileRepository.incrementDownloadCountIfAllowed(fileEntity.getId(), fileEntity.getOwner().getId());
         if (updated == 0) {
             throw new FileUploadException("Лимит скачиваний файла исчерпан");
         }

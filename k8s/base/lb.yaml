@@ -1,0 +1,96 @@
+# ===========================================================================
+# lb: nginx-балансировщик — публичная точка входа (8080 — API, 3000 — UI).
+# Конфигурация (шаблон nginx) зашита в образ filetransfer-lb; при старте
+# подставляются переменные из ConfigMap lb-config (DNS-резолвер и имена
+# headless-Service'ов реплик backend/frontend).
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lb
+  labels:
+    app: lb
+    tier: edge
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: lb
+  template:
+    metadata:
+      labels:
+        app: lb
+        tier: edge
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: nginx
+          image: filetransfer-lb:latest
+          imagePullPolicy: IfNotPresent
+          # Ждём, пока в поде заработает DNS кластера: nginx при разборе конфига
+          # резолвит хост из resolver (kube-dns...), и без DNS падает на старте.
+          # После старта nginx переразрешает имена реплик сам (resolve + valid=10s).
+          command:
+            - sh
+            - -c
+            - until nslookup "$NGINX_RESOLVER" >/dev/null 2>&1; do sleep 2; done; exec /docker-entrypoint.sh nginx -g 'daemon off;'
+          ports:
+            - name: http-api
+              containerPort: 8080
+            - name: http-web
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: lb-config
+          startupProbe:
+            httpGet:
+              path: /nginx-health
+              port: http-api
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /nginx-health
+              port: http-api
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /nginx-health
+              port: http-web
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lb
+  labels:
+    app: lb
+spec:
+  selector:
+    app: lb
+  ports:
+    - name: http-api
+      port: 8080
+      targetPort: http-api
+    - name: http-web
+      port: 3000
+      targetPort: http-web

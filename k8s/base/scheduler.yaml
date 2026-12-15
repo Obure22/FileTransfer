@@ -1,0 +1,129 @@
+# ===========================================================================
+# Scheduler: ровно одна реплика backend, которая выполняет @Scheduled-задачи
+# (очистка истёкших файлов, watchdog задач скачивания). HTTP-трафик не получает.
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler
+  labels:
+    app: scheduler
+    tier: api
+spec:
+  replicas: 1
+  strategy:
+    # ровно один экземпляр: два пода одновременно запускали бы фоновые задачи дважды
+    type: Recreate
+  selector:
+    matchLabels:
+      app: scheduler
+  template:
+    metadata:
+      labels:
+        app: scheduler
+        tier: api
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: wait-db-bootstrap
+          image: filetransfer-db-init:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_PASSWORD
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_USER
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_NAME
+          command:
+            - sh
+            - -c
+            - |
+              i=0
+              until [ "$(psql -h citus-coordinator -tAc "SELECT 1 FROM pg_dist_partition WHERE logicalrelid = 'public.files'::regclass AND partmethod = 'h'" 2>/dev/null | tr -d '[:space:]')" = "1" ]; do
+                i=$((i+1)); [ "$i" -gt 300 ] && echo "schema/sharding is not initialized" && exit 1
+                sleep 2
+              done
+        - name: fix-uploads-perms
+          image: filetransfer-backend:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "mkdir -p /uploads && chown -R 10001:10001 /uploads"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      containers:
+        - name: scheduler
+          image: filetransfer-backend:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: app-secrets
+          env:
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DB_PASSWORD
+            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
+              value: none
+            - name: SCHEDULING_ENABLED
+              value: "true"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 640Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: uploads
+              mountPath: /uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads

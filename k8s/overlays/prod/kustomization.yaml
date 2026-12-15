@@ -1,0 +1,62 @@
+# Production-профиль: больше реплик, HPA, повышенные требования к отказоустойчивости.
+# Перед применением:
+#   1) замените образы на собранные в вашем registry (блок images);
+#   2) замените демо-секреты: создайте свой Secret app-secrets (SealedSecret/ESO/Vault)
+#      и уберите secretGenerator из base либо переопределите его в этом overlay;
+#   3) при multi-node кластере укажите RWX StorageClass для PVC uploads (NFS/CephFS/EFS);
+#   4) установите metrics-server (нужен для HPA) и ingress-контроллер (для ingress.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - hpa.yaml
+  - ingress.yaml
+
+images:
+  - name: filetransfer-backend
+    newName: registry.example.com/filetransfer-backend
+    newTag: "1.0.0"
+  - name: filetransfer-db-init
+    newName: registry.example.com/filetransfer-db-init
+    newTag: "1.0.0"
+  - name: filetransfer-frontend
+    newName: registry.example.com/filetransfer-frontend
+    newTag: "1.0.0"
+  - name: filetransfer-downloader
+    newName: registry.example.com/filetransfer-downloader
+    newTag: "1.0.0"
+  - name: filetransfer-lb
+    newName: registry.example.com/filetransfer-lb
+    newTag: "1.0.0"
+
+patches:
+  # HPA управляет числом реплик, поэтому Deployment'ы стартуют с minReplicas
+  - target:
+      kind: Deployment
+      name: backend
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 4
+  - target:
+      kind: Deployment
+      name: frontend
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: Deployment
+      name: lb
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target:
+      kind: PodDisruptionBudget
+      name: backend
+    patch: |-
+      - op: replace
+        path: /spec/maxUnavailable
+        value: 2
