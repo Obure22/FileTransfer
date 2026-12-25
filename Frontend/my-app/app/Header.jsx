@@ -125,7 +125,9 @@ function TrafficMeter({ subscription }) {
             aria-label={`Тариф ${subscription.planName}. ${title}`}
         >
             <span className="traffic-meter-top">
-                <span className="traffic-meter-plan">{subscription.planName}</span>
+                {subscription.plan !== "FREE" && (
+                    <span className="traffic-meter-plan">{subscription.planName}</span>
+                )}
                 <span className="traffic-meter-value">{formatTraffic(used)} из {formatTraffic(quota)}</span>
             </span>
             <span className="traffic-meter-track" aria-hidden="true">

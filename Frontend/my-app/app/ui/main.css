@@ -1568,7 +1568,8 @@ main.center-main .form-error {
 /* ---------- Подписка и трафик ---------- */
 
 .header-profile-div {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
     justify-content: flex-end;
 }
 
@@ -1576,7 +1577,9 @@ main.center-main .form-error {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    width: 156px;
+    width: 172px;
+    max-width: 100%;
+    min-width: 0;
     padding: 4px 2px;
     color: var(--text);
     text-decoration: none;
@@ -1590,8 +1593,9 @@ main.center-main .form-error {
 .traffic-meter-top {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
+    min-width: 0;
     font-family: var(--font-mono);
     font-size: 0.64rem;
     letter-spacing: 0.02em;
@@ -1600,12 +1604,17 @@ main.center-main .form-error {
 }
 
 .traffic-meter-plan {
+    min-width: 0;
+    margin-right: auto;
+    overflow: hidden;
     color: var(--muted);
     letter-spacing: 0.06em;
     text-transform: uppercase;
+    text-overflow: ellipsis;
 }
 
 .traffic-meter-value {
+    flex: 0 0 auto;
     color: var(--ink);
 }
 
