@@ -51,9 +51,9 @@ SELECT set_config('ft.workers', :'workers', false);
 -- ---------------------------------------------------------------------
 -- Ждать появления таблиц внутри DO-блока нельзя: он работает со снимком,
 -- взятым на старте блока, и не видит таблицы, созданные после его запуска.
--- Поэтому ожидание таблиц — на стороне вызывающей оболочки: в Kubernetes Job
--- db-shard-init ждёт их отдельными запросами psql до запуска этого скрипта,
--- в compose — через depends_on db-schema (service_completed_successfully).
+-- Поэтому ожидание таблиц — на стороне вызывающей оболочки: в compose
+-- db-shard-init ждёт завершения db-schema до запуска этого скрипта —
+-- depends_on: condition: service_completed_successfully.
 DO $$
 BEGIN
     IF to_regclass('public.users') IS NULL
@@ -61,7 +61,7 @@ BEGIN
        OR to_regclass('public.shares') IS NULL
        OR to_regclass('public.vault_entries') IS NULL
        OR to_regclass('public.download_tasks') IS NULL THEN
-        RAISE EXCEPTION 'Схема БД не создана: сначала должен отработать сервис/Job db-schema';
+        RAISE EXCEPTION 'Схема БД не создана: сначала должен отработать сервис db-schema';
     END IF;
 END $$;
 

@@ -1,6 +1,9 @@
 package Tpu_8K31.uploadingfiles.files;
 
 import Tpu_8K31.uploadingfiles.storage.StorageService;
+import Tpu_8K31.uploadingfiles.subscription.DownloadDecision;
+import Tpu_8K31.uploadingfiles.subscription.SubscriptionService;
+import Tpu_8K31.uploadingfiles.subscription.ThrottledResource;
 import Tpu_8K31.uploadingfiles.user.UserEntity;
 import Tpu_8K31.uploadingfiles.user.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -36,12 +39,16 @@ public class FileUploadSystemService implements FileUploadService {
     static final int MAX_FAILED_PASSWORD_ATTEMPTS = 10;
     static final long FAILED_PASSWORD_WINDOW_MILLIS = 5 * 60_000L;
 
+    // Заголовок ответа: 1 — скорость скачивания ограничена (исчерпан лимит трафика тарифа)
+    public static final String THROTTLED_HEADER = "X-Download-Throttled";
+
     private final UserRepository userRepository;
     private final StorageService storageService;
     private final FileRepository fileRepository;
     private final ShareRepository shareRepository;
     private final DTOMapper dtoMapper;
     private final PasswordEncoder passwordEncoder;
+    private final SubscriptionService subscriptionService;
     private final Map<String, Deque<Long>> failedPasswordAttempts = new ConcurrentHashMap<>();
 
     public FileUploadSystemService(
@@ -50,7 +57,8 @@ public class FileUploadSystemService implements FileUploadService {
             FileRepository fileRepository,
             ShareRepository shareRepository,
             DTOMapper dtoMapper,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            SubscriptionService subscriptionService
     ) {
         this.userRepository = userRepository;
         this.storageService = storageService;
@@ -58,6 +66,7 @@ public class FileUploadSystemService implements FileUploadService {
         this.shareRepository = shareRepository;
         this.dtoMapper = dtoMapper;
         this.passwordEncoder = passwordEncoder;
+        this.subscriptionService = subscriptionService;
     }
 
     @Override
@@ -68,6 +77,11 @@ public class FileUploadSystemService implements FileUploadService {
 
         // Проверяем, есть ли пользователь
         UserEntity user = userRepository.findByUsername(username);
+        if (user == null) {
+            throw new FileUploadException("Пользователь не найден");
+        }
+        // Лимиты тарифа: максимальный размер файла и количество файлов
+        subscriptionService.assertCanUpload(user, file.getSize());
 
         // На диске храним только UUID-имя: оригинальное имя файла не участвует
         // в построении пути (защита от path traversal), оно лежит в БД
@@ -110,10 +124,18 @@ public class FileUploadSystemService implements FileUploadService {
     public ResponseEntity<Resource> fileGet(Long fileId, String username) {
         FileEntity fileEntity = fileRepository.findById(fileId).orElseThrow(()->new FileUploadException("Такого файла нет"));
         requireOwner(fileEntity, username);
+        // Учитываем скачанный трафик владельца и при исчерпании месячного лимита
+        // ограничиваем скорость (отдельная транзакция по reference-таблице users)
+        DownloadDecision decision = subscriptionService.registerDownload(
+                fileEntity.getOwner().getId(), fileEntity.getSize());
         Resource file = storageService.loadAsResource(fileEntity.getUniqueFileName());
+        if (decision.throttled()) {
+            file = new ThrottledResource(file, SubscriptionService.SLOW_SPEED_BYTES_PER_SECOND);
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(fileEntity.getFilename()))
+                .header(THROTTLED_HEADER, decision.throttled() ? "1" : "0")
                 .body(file);
     }
 
@@ -225,11 +247,18 @@ public class FileUploadSystemService implements FileUploadService {
             throw new FileUploadException("Лимит скачиваний файла исчерпан");
         }
 
+        // Трафик скачивания по публичной ссылке относится к владельцу файла
+        DownloadDecision decision = subscriptionService.registerDownload(
+                fileEntity.getOwner().getId(), fileEntity.getSize());
         Resource file = storageService.loadAsResource(fileEntity.getUniqueFileName());
+        if (decision.throttled()) {
+            file = new ThrottledResource(file, SubscriptionService.SLOW_SPEED_BYTES_PER_SECOND);
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(fileEntity.getFilename()))
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(THROTTLED_HEADER, decision.throttled() ? "1" : "0")
                 .body(file);
     }
 

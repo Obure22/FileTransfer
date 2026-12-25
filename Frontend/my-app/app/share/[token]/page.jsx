@@ -62,6 +62,7 @@ export default function SharePage() {
                 setError((await response.text()) || "Не удалось скачать файл");
                 return;
             }
+            const throttled = response.headers.get("X-Download-Throttled") === "1";
             const disposition = response.headers.get("Content-Disposition") || "";
             const star = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
             const plain = disposition.match(/filename\s*=\s*"([^"]+)"/i);
@@ -80,7 +81,9 @@ export default function SharePage() {
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
-            setNotice("Файл скачан");
+            setNotice(throttled
+                ? "Файл скачан. Скорость была ограничена: владелец файла исчерпал месячный лимит трафика."
+                : "Файл скачан");
             setPassword("");
             // Обновляем информацию: остаток скачиваний мог измениться
             await loadInfo();

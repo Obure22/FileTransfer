@@ -8,9 +8,11 @@
 
 Также в сервисе есть **менеджер паролей**: пользователь сохраняет логины, пароли, адреса сайтов и заметки, а пароли хранятся в базе только в зашифрованном виде (AES-256-GCM).
 
+Есть **подписки** Transfer+, Transfer++ и Transfer+++ с повышенными лимитами на размер файла, количество файлов и месячный трафик; бесплатный тариф ограничен 10 ГБ трафика в месяц, после чего скорость скачивания снижается. Подробности — в разделе «Подписки и лимиты».
+
 Загруженный файл можно **защитить паролем** и **ограничить числом скачиваний по публичной ссылке**: получатель ссылки вводит пароль и видит, сколько скачиваний осталось. Владелец может менять эти настройки в любой момент на странице файла. Списки файлов и паролей разбиты на страницы и имеют поиск по названию.
 
-Инфраструктура рассчитана на высокую нагрузку: реплики API и фронтенда за балансировщиком nginx, фоновые задачи вынесены в отдельный `scheduler`, база данных шардирована через Citus (координатор + 3 worker-узла), а стек разворачивается как в Docker Compose, так и в Kubernetes (kustomize, overlays `local` и `prod`).
+Инфраструктура рассчитана на высокую нагрузку: реплики API и фронтенда за балансировщиком nginx, фоновые задачи вынесены в отдельный `scheduler`, база данных шардирована через Citus (координатор + 3 worker-узла), а стек разворачивается в Docker Compose.
 
 ## Стек
 
@@ -18,7 +20,7 @@
 - **Сервис скачивания по ссылке:** Node.js 22 (без внешних зависимостей), отдельный контейнер `downloader`
 - **Фронтенд:** Next.js 16 (App Router), React 19
 - **Балансировщик:** nginx 1.27 (`least_conn`, динамическое переразрешение DNS, rate limiting, health-проверки)
-- **Инфраструктура:** Docker Compose; Kubernetes (kustomize: base + overlays `local`/`prod`), Citus, NetworkPolicy, PDB, HPA (prod)
+- **Инфраструктура:** Docker Compose (nginx-балансировщик, Citus, реплики API и фронтенда)
 
 ## Запуск
 
@@ -34,7 +36,7 @@
    DOWNLOADER_TOKEN=<случайная строка — общий секрет backend и downloader>
    ```
 
-   Необязательно: `DOWNLOADER_CONCURRENCY` (по умолчанию 2), `DOWNLOADER_MAX_FILE_SIZE_MB` (по умолчанию 1024), `VAULT_KEY` (ключ шифрования паролей; если не задан — выводится из `JWT_SECRET`).
+   Необязательно: `DOWNLOADER_CONCURRENCY` (по умолчанию 2), `DOWNLOADER_MAX_FILE_SIZE_MB` (по умолчанию 2048), `VAULT_KEY` (ключ шифрования паролей; если не задан — выводится из `JWT_SECRET`).
 
 3. Собрать и запустить:
 
@@ -48,39 +50,14 @@
 
    Прежний том `db-data` от одноузловой PostgreSQL 15 не используется и не удаляется. Старые данные можно перенести через `pg_dump` и `psql` в координатор `db` (в том числе после шардирования — Citus сам разложит вставки по шардам).
 
-### Kubernetes
-
-Манифесты лежат в `k8s/` (kustomize):
-
-- `k8s/base` — namespace `filetransfer`, ConfigMap/Secret, PVC, Citus (координатор + StatefulSet из 3 worker-узлов), Job'ы `db-schema`/`db-shard-init`, `backend` ×3, `scheduler`, `frontend` ×2, `downloader`, `lb`, NetworkPolicy;
-- `k8s/overlays/local` — запуск в Docker Desktop Kubernetes / kind на одной ноде;
-- `k8s/overlays/prod` — пример для production: HPA, Ingress, образы из registry, увеличенные реплики и требования к отказоустойчивости.
-
-Запуск в Docker Desktop Kubernetes:
-
-```
-docker compose build          # собирает образы filetransfer-*:latest (lb, backend, frontend, downloader, db-init)
-kubectl apply -k k8s/overlays/local
-kubectl -n filetransfer port-forward svc/lb 8080:8080 3000:3000
-```
-
-UI — http://localhost:3000, API — http://localhost:8080.
-
-- Образы `filetransfer-*:latest` собираются локально и доступны Docker Desktop Kubernetes без registry (`imagePullPolicy: IfNotPresent`). Для kind с другим Docker-демоном загрузите образы (`kind load docker-image ...`) или используйте overlay `prod` с registry.
-- Job'ы `db-schema` и `db-shard-init` идемпотентны. Так как шаблон Job в Kubernetes неизменяем, перед повторным `kubectl apply -k` после правки их манифестов удалите завершённые Job'ы: `kubectl -n filetransfer delete job db-schema db-shard-init` — они создадутся заново.
-- Секреты в `k8s/base/secrets.env` — демонстрационные заглушки; для production используйте собственный Secret (SealedSecret / External Secrets / Vault) и уберите `secretGenerator` из base.
-- PVC `uploads` в локальном кластере — `ReadWriteOnce` (local-path, одна нода). Для multi-node нужен RWX StorageClass (NFS, CephFS, EFS и т.п.).
-- В Docker Desktop Kubernetes внешний `LoadBalancer` с хоста недоступен, поэтому по умолчанию `lb` — `ClusterIP` и используется `port-forward`; для prod-кластера есть `Ingress` в overlay.
-- Изменения шаблонов подов (например, лимитов/проб) применяются rolling update'ом; у `scheduler` и `downloader` стратегия `Recreate` (единственный экземпляр).
-
 ### Балансировка нагрузки
 
-- Наружу публикуется только `lb` (nginx): 8080 — API, 3000 — UI. `backend` и `frontend` — headless-Service'ы, их адреса nginx переразрешает по DNS каждые 10 секунд (`resolver ... valid=10s`, `server ... resolve`), поэтому реплики можно масштабировать без перезагрузки nginx.
+- Наружу публикуется только `lb` (nginx): 8080 — API, 3000 — UI. `backend` и `frontend` не публикуют порты наружу (только внутри сети compose), их адреса nginx переразрешает по DNS каждые 10 секунд (`resolver ... valid=10s`, `server ... resolve`), поэтому реплики можно масштабировать без перезагрузки nginx.
 - Распределение запросов — `least_conn` (наименее загруженная реплика) с keepalive-пулами; при сбое соединения/502/503/504 запрос повторяется на другую реплику (`proxy_next_upstream`, до 2 попыток), неидемпотентные методы повторно не отправляются.
 - Для скачивания по публичной ссылке (`/api/share/{token}/download`) используется отдельный upstream с `hash $uri`: все запросы одного токена попадают в одну реплику, чтобы счётчик неудачных попыток пароля (10 за 5 минут) был согласован.
 - Загрузка файлов идёт без буферизации тела на диске nginx (`proxy_request_buffering off`), ограничено число одновременных загрузок с IP; для логина/регистрации и share-ссылок включены `limit_req` (защита от перебора и флуда).
-- Проверки: `/healthz` (liveness, возвращает имя пода-инстанса — удобно проверять распределение запросов), `/readyz` (readiness, проверяет доступность БД), `/nginx-health` у балансировщика.
-- В Kubernetes пробы имеют увеличенные таймауты/пороги (startup — до 5 минут), чтобы медленный старт JVM/Next.js под нагрузкой не приводил к рестарт-циклу.
+- Проверки: `/healthz` (liveness, возвращает имя инстанса-реплики — удобно проверять распределение запросов), `/readyz` (readiness, проверяет доступность БД), `/nginx-health` у балансировщика.
+- Реплики backend/scheduler стартуют после завершения `db-schema` и `db-shard-init`; healthcheck реплик имеет увеличенный `start_period` (40 с), чтобы медленный старт JVM под нагрузкой не приводил к рестарт-циклу.
 
 ### Шардирование базы данных (Citus)
 
@@ -91,16 +68,14 @@ UI — http://localhost:3000, API — http://localhost:8080.
 | `users` | reference-таблица (полная копия на каждом узле) |
 | `files`, `shares`, `vault_entries`, `download_tasks` | distributed по `owner_id`, colocated друг с другом |
 
-- `citus.shard_count=32`, `citus.shard_replication_factor=1` (репликация средствами Citus не включена; отказоустойчивость обеспечивается резервным копированием PVC/кластера).
-- Скрипт `db/sharding.sql` идемпотентен: регистрирует координатор и worker-узлы, снимает несовместимые с шардированием ограничения, создаёт reference-таблицу `users`, распределяет таблицы и возвращает составные FK/PK с `owner_id`. Его выполняет Job `db-shard-init` (в compose — сервис `db-shard-init`).
-- Схему создаёт только Job `db-schema` (`SCHEMA_INIT_ONLY=true`, `ddl-auto=update`); реплики backend и scheduler работают с `ddl-auto=none`, чтобы не менять схему параллельно.
+- `citus.shard_count=32`, `citus.shard_replication_factor=1` (репликация средствами Citus не включена; отказоустойчивость обеспечивается резервным копированием томов).
+- Скрипт `db/sharding.sql` идемпотентен: регистрирует координатор и worker-узлы, снимает несовместимые с шардированием ограничения, создаёт reference-таблицу `users`, распределяет таблицы и возвращает составные FK/PK с `owner_id`. Его выполняет одноразовый сервис `db-shard-init`.
+- Схему создаёт только одноразовый сервис `db-schema` (`SCHEMA_INIT_ONLY=true`, `ddl-auto=update`); реплики backend и scheduler работают с `ddl-auto=none`, чтобы не менять схему параллельно.
 - Проверка распределения:
 
   ```
-  kubectl -n filetransfer exec deploy/citus-coordinator -- \
-    psql -U fileuser -d filedb -c "SELECT table_name, citus_table_type, distribution_column, shard_count FROM citus_tables;"
-  kubectl -n filetransfer exec deploy/citus-coordinator -- \
-    psql -U fileuser -d filedb -c "SELECT nodename, nodeport, isactive FROM pg_dist_node;"
+  docker compose exec db psql -U fileuser -d filedb -c "SELECT table_name, citus_table_type, distribution_column, shard_count FROM citus_tables;"
+  docker compose exec db psql -U fileuser -d filedb -c "SELECT nodename, nodeport, isactive FROM pg_dist_node;"
   ```
 
 - При добавлении нового worker-узла можно перебалансировать шарды: `SELECT rebalance_table_shards();` (Citus 12.1 умеет онлайн-ребалансировку).
@@ -138,6 +113,9 @@ UI — http://localhost:3000, API — http://localhost:8080.
 | PUT | `/api/vault/{id}` | Обновить запись (пустой `password` — оставить прежний) |
 | DELETE | `/api/vault/{id}` | Удалить запись |
 | GET | `/api/vault/{id}/password` | Получить расшифрованный пароль (только владелец, ответ не кешируется) |
+| GET | `/api/subscription` | Текущий тариф, лимиты и израсходованный за месяц трафик |
+| GET | `/api/subscription/plans` | Список тарифов с лимитами (FREE, PLUS, PLUS_PLUS, PLUS_PLUS_PLUS) |
+| POST | `/api/subscription/purchase` | Оформить/продлить подписку: JSON `{plan}` (демо-оплата, без платёжного шлюза) |
 
 ## Как работает скачивание по ссылке
 
@@ -152,11 +130,28 @@ UI — http://localhost:3000, API — http://localhost:8080.
 
 - только ссылки `http://` и `https://` (без логина/пароля в URL);
 - защита от SSRF: домен резолвится до подключения, все полученные адреса проверяются на приватные/служебные диапазоны (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, link-local, ULA и т.д.), подключение идёт строго на проверенный IP, каждый редирект проверяется заново;
-- лимит размера файла `DOWNLOADER_MAX_FILE_SIZE_MB` (по умолчанию 1024 МБ), таймауты подключения/простоя, ограничение числа редиректов;
+- лимит размера файла `DOWNLOADER_MAX_FILE_SIZE_MB` (по умолчанию 2048 МБ), таймауты подключения/простоя, ограничение числа редиректов; при завершении скачивания дополнительно проверяются лимиты тарифа пользователя (размер файла и количество файлов);
 - не более 3 активных задач скачивания на пользователя, срок хранения — до 525600 минут (1 год);
 - имя файла очищается от путей и управляющих символов; на диске файл хранится под UUID;
 - порт `downloader` не публикуется наружу — сервис доступен только из сети compose;
 - если `downloader` перезапустился и не прислал финальный статус, задача помечается ошибкой (watchdog) и не висит вечно.
+
+## Подписки и лимиты
+
+У каждого пользователя есть тариф. По умолчанию — бесплатный **FREE**; в личном кабинете (`/profile`) можно оформить подписку **Transfer+**, **Transfer++** или **Transfer+++** (демо-оплата: `POST /api/subscription/purchase`, срок — 30 дней, повторная покупка того же тарифа продлевает срок). Истёкшая подписка автоматически трактуется как FREE.
+
+| Тариф | Цена, ₽/мес | Файл до | Файлов не больше | Трафик в месяц |
+|-------|-------------|---------|------------------|----------------|
+| FREE (без подписки) | 0 | 100 МБ | 10 | 10 ГБ |
+| Transfer+ (PLUS) | 199 | 500 МБ | 50 | 50 ГБ |
+| Transfer++ (PLUS_PLUS) | 399 | 1 ГБ | 200 | 150 ГБ |
+| Transfer+++ (PLUS_PLUS_PLUS) | 799 | 2 ГБ | 1000 | 500 ГБ |
+
+- **Лимит трафика** считается по скачиваниям файлов владельца (из аккаунта и по публичным ссылкам) за календарный месяц UTC; при смене месяца счётчик сбрасывается. Пока израсходовано меньше квоты, скачивание идёт на обычной скорости; как только лимит исчерпан (в шапке и личном кабинете полоска показывает 0 из квоты), скорость скачивания ограничивается до 256 КБ/с — для бесплатного тарифа это 10 ГБ, для подписок квота выше. Ответ с ограниченной скоростью содержит заголовок `X-Download-Throttled: 1`.
+- **Лимит размера файла** проверяется при загрузке (`POST /api/upload`) и при завершении фонового скачивания по ссылке; при превышении возвращается 400 с текстом, предлагающим оформить подписку.
+- **Лимит количества файлов** проверяется при загрузке, при постановке скачивания по ссылке и при его завершении.
+- Трафик и подписка хранятся в reference-таблице `users` (`subscription_plan`, `subscription_expires_at`, `traffic_period`, `traffic_used_bytes`). Изменения выполняются отдельными короткими транзакциями без обращений к распределённым таблицам — этого требует Citus.
+- В шапке сайта у авторизованного пользователя показывается полоска трафика «использовано из квоты», в личном кабинете — текущий тариф, срок действия, лимиты и карточки тарифов с кнопкой оформления.
 
 ## Защита файлов: пароль и лимит скачиваний
 
@@ -208,12 +203,8 @@ downloader/   — отдельный сервис фонового скачив�
   test/             — тесты (node --test)
 nginx/        — Dockerfile и шаблон конфигурации балансировщика (least_conn, rate limiting, health)
 db/           — Dockerfile и sharding.sql (Citus: регистрация узлов, распределение таблиц по owner_id)
-k8s/
-  base/       — namespace, configmaps, Citus, Job'ы db-schema/db-shard-init, backend/scheduler/frontend/downloader/lb, PVC, NetworkPolicy, kustomization
-  overlays/local — Docker Desktop Kubernetes / kind (одна нода, ClusterIP + port-forward)
-  overlays/prod  — пример для production: HPA, Ingress, registry-образы, увеличенные реплики
 Frontend/my-app/app/
-  page.jsx          — главная: hero-баннер (клик → «Мои файлы») и сетка пустых карточек под будущие рекламные баннеры
+  page.jsx          — главная: вступительный блок (ссылка → «Мои файлы») и сетка пустых карточек под будущие рекламные баннеры
   login/, register/ — вход и регистрация
   userFiles/        — список файлов (поиск, пагинация), загрузка с паролем/лимитом, скачивание по ссылке, действия
   userFile/[id]/    — страница одного файла: сведения, защита файла (пароль, лимит, сброс счётчика), share-ссылка
@@ -226,8 +217,7 @@ Frontend/my-app/app/
 
 - `cd downloader && node --test` — тесты загрузчика (SSRF, имена файлов, редиректы, лимиты, отмена, callback-и).
 - `./mvnw test` — тесты бэкенда.
-- `kubectl kustomize k8s/overlays/local > /dev/null` и `kubectl kustomize k8s/overlays/prod > /dev/null` — валидация kustomize-оверлеев.
-- После развёртывания в Kubernetes: `kubectl -n filetransfer get pods` (все `Running`/`Ready`), `curl http://localhost:8080/healthz` (через `port-forward`; в ответе `instance` — имя пода) и `curl http://localhost:8080/readyz`.
+- После запуска в Docker Compose: `docker compose ps` (сервисы `running`/`healthy`), `curl http://localhost:8080/healthz` (в ответе `instance` — имя реплики) и `curl http://localhost:8080/readyz`.
 
 ## Безопасность
 
@@ -242,7 +232,6 @@ Frontend/my-app/app/
 - Пароли менеджера паролей шифруются AES-256-GCM (случайный IV на запись, аутентификация целостности), в API списка не отдаются, ответ с расшифрованным паролем не кешируется; записи доступны только владельцу.
 - Пароль файла хранится только как BCrypt-хеш и никогда не возвращается в API (в списке и информации о файле есть лишь флаг `hasPassword`); проверка пароля на публичной ссылке ограничена по числу попыток (10 за 5 минут), ответы со скачиванием не кешируются (`no-store`).
 - Менять пароль и лимит файла, сбрасывать счётчик может только владелец; чужие файлы возвращают 403.
-- В Kubernetes действует сетевая сегментация: `default-deny-all` для namespace, разрешены только нужные направления (lb → backend/frontend, backend/scheduler → Citus и downloader, downloader → интернет по 80/443 с исключением приватных диапазонов, координатор ↔ worker-узлы). Подключаться к БД и downloader снаружи кластера нельзя.
-- Контейнеры запускаются не от root (uid 10001/1000), с `allowPrivilegeEscalation: false` и `capabilities.drop: [ALL]`; схема БД меняется только одноразовым Job'ом `db-schema`.
+- Контейнеры запускаются не от root (uid 10001/1000); схема БД меняется только одноразовым сервисом `db-schema`. Наружу опубликованы только порты балансировщика `lb` (8080/3000) и порт координатора БД (5432, для отладки); worker-узлы Citus и `downloader` доступны только по внутренней сети compose.
 - Балансировщик ограничивает частоту запросов на логин/регистрацию, share-ссылки и API, число одновременных загрузок с одного IP и размер тела запроса (110 МБ).
-- `POSTGRES_HOST_AUTH_METHOD=trust` у worker-узлов Citus допустим только потому, что их порт не публикуется наружу и доступ ограничен NetworkPolicy; в production используйте парольную аутентификацию и TLS между узлами.
+- `POSTGRES_HOST_AUTH_METHOD=trust` у worker-узлов Citus допустим только потому, что их порт не публикуется наружу и доступен только по внутренней сети compose; в production используйте парольную аутентификацию и TLS между узлами.

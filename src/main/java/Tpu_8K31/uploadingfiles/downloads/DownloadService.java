@@ -3,6 +3,8 @@ package Tpu_8K31.uploadingfiles.downloads;
 import Tpu_8K31.uploadingfiles.files.FileEntity;
 import Tpu_8K31.uploadingfiles.files.FileRepository;
 import Tpu_8K31.uploadingfiles.storage.StorageService;
+import Tpu_8K31.uploadingfiles.subscription.SubscriptionException;
+import Tpu_8K31.uploadingfiles.subscription.SubscriptionService;
 import Tpu_8K31.uploadingfiles.user.UserEntity;
 import Tpu_8K31.uploadingfiles.user.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +52,7 @@ public class DownloadService {
     private final FileRepository fileRepository;
     private final StorageService storageService;
     private final DownloaderClient downloaderClient;
+    private final SubscriptionService subscriptionService;
 
     // При нескольких репликах фоновые задачи запускаются только на реплике-шедулере
     @Value("${app.scheduling.enabled:true}")
@@ -60,13 +63,15 @@ public class DownloadService {
             UserRepository userRepository,
             FileRepository fileRepository,
             StorageService storageService,
-            DownloaderClient downloaderClient
+            DownloaderClient downloaderClient,
+            SubscriptionService subscriptionService
     ) {
         this.taskRepository = taskRepository;
         this.userRepository = userRepository;
         this.fileRepository = fileRepository;
         this.storageService = storageService;
         this.downloaderClient = downloaderClient;
+        this.subscriptionService = subscriptionService;
     }
 
     // Создаёт задачу и передаёт её в downloader. Транзакция не оборачивает вызов
@@ -101,6 +106,8 @@ public class DownloadService {
             throw new DownloadException("Нельзя запустить больше " + MAX_ACTIVE_PER_USER
                     + " загрузок одновременно — дождитесь завершения текущих");
         }
+        // Лимит количества файлов на тарифе (размер проверим, когда файл уже скачан)
+        subscriptionService.assertCanUploadAnotherFile(user);
 
         DownloadTaskEntity task = new DownloadTaskEntity();
         task.setOwner(user);
@@ -203,6 +210,13 @@ public class DownloadService {
                         : (payload.downloadedBytes() != null ? payload.downloadedBytes() : 0L);
                 if (size <= 0) {
                     return failTask(task, "Скачанный файл пуст", now);
+                }
+
+                // Проверяем лимиты тарифа владельца: размер скачанного файла и количество файлов
+                try {
+                    subscriptionService.assertCanAddFile(task.getOwner(), size);
+                } catch (SubscriptionException e) {
+                    return failTask(task, e.getMessage(), now);
                 }
 
                 String filename = sanitizeFilename(payload.filename());

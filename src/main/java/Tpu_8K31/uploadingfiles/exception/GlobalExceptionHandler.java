@@ -4,6 +4,7 @@ import Tpu_8K31.uploadingfiles.downloads.DownloadException;
 import Tpu_8K31.uploadingfiles.downloads.DownloaderUnavailableException;
 import Tpu_8K31.uploadingfiles.files.FileUploadException;
 import Tpu_8K31.uploadingfiles.security.LoginException;
+import Tpu_8K31.uploadingfiles.subscription.SubscriptionException;
 import Tpu_8K31.uploadingfiles.user.UserCreationException;
 import Tpu_8K31.uploadingfiles.vault.VaultException;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +43,10 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(VaultException.class)
     public ResponseEntity<String> handleVaultException(VaultException e){
+        return ResponseEntity.badRequest().body(e.getMessage());
+    }
+    @ExceptionHandler(SubscriptionException.class)
+    public ResponseEntity<String> handleSubscriptionException(SubscriptionException e){
         return ResponseEntity.badRequest().body(e.getMessage());
     }
 }

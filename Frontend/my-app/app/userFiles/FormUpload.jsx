@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react";
 import { API_URL } from "@/lib/api";
+import { formatTraffic } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 
-export default function FormUpload({ fetchWhenUploaded }) {
+export default function FormUpload({ fetchWhenUploaded, subscription }) {
 
     const [file, setFile] = useState(null);
     const [timeLength, setTimeLength] = useState("");
@@ -21,6 +22,14 @@ export default function FormUpload({ fetchWhenUploaded }) {
         if (uploading) return;
         if (!file) {
             showToast("Выберите файл", "error");
+            return;
+        }
+        if (subscription && file.size > subscription.maxFileSizeBytes) {
+            showToast(`Файл больше лимита тарифа «${subscription.planName}» (до ${formatTraffic(subscription.maxFileSizeBytes)})`, "error");
+            return;
+        }
+        if (subscription && subscription.fileCount >= subscription.maxFiles) {
+            showToast(`Достигнут лимит количества файлов на тарифе «${subscription.planName}» (${subscription.maxFiles})`, "error");
             return;
         }
         if (!timeLength || Number(timeLength) <= 0) {
@@ -97,6 +106,12 @@ export default function FormUpload({ fetchWhenUploaded }) {
                     Файл удалится автоматически по истечении срока хранения. По желанию задайте пароль
                     и лимит скачиваний по публичной ссылке — их можно изменить и позже на странице файла.
                 </p>
+                {subscription && (
+                    <p className="upload-limits">
+                        Тариф «{subscription.planName}»: файл до {formatTraffic(subscription.maxFileSizeBytes)},
+                        файлов {subscription.fileCount} из {subscription.maxFiles}.
+                    </p>
+                )}
             </div>
 
             <form className="upload-form" onSubmit={handleUpload} noValidate>

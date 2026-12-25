@@ -116,6 +116,9 @@ export default function FilesList({ files, onRefresh }) {
             showToast(await response.text(), "error");
             return;
         }
+        if (response.headers.get("X-Download-Throttled") === "1") {
+            showToast("Лимит трафика исчерпан — скорость скачивания ограничена до 256 КБ/с");
+        }
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -125,6 +128,8 @@ export default function FilesList({ files, onRefresh }) {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        // Трафик изменился — обновляем полоску в шапке
+        window.dispatchEvent(new Event("subscription:changed"));
     }
 
     return (

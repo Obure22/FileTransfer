@@ -155,7 +155,7 @@ services:
       INTERNAL_TOKEN: ${DOWNLOADER_TOKEN:?Set DOWNLOADER_TOKEN in .env (see .env.example)}
       BACKEND_CALLBACK_URL: http://lb:8080/api/internal/downloads
       MAX_CONCURRENT_DOWNLOADS: ${DOWNLOADER_CONCURRENCY:-2}
-      MAX_FILE_SIZE_MB: ${DOWNLOADER_MAX_FILE_SIZE_MB:-1024}
+      MAX_FILE_SIZE_MB: ${DOWNLOADER_MAX_FILE_SIZE_MB:-2048}
     volumes:
       - uploads:${FILES_STORAGE}
     expose:

@@ -11,8 +11,8 @@ import java.net.InetAddress;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// Эндпоинты для проверок живучести и готовности: используются readiness/liveness-пробами
-// Kubernetes и healthcheck'ами балансировщика nginx.
+// Эндпоинты для проверок живучести и готовности: используются healthcheck'ами
+// docker compose и балансировщика nginx.
 @Slf4j
 @RestController
 public class HealthController {

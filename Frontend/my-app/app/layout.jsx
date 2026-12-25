@@ -5,16 +5,16 @@ import { ToastProvider } from "./Toast";
 
 export const metadata = {
     title: {
-        default: "Файлообменник",
-        template: "%s — Файлообменник",
+        default: "FileTransfer",
+        template: "%s — FileTransfer",
     },
-    description: "Файлообменник с ограниченным временем жизни файлов и менеджером паролей",
+    description: "FileTransfer — файлообменник с ограниченным временем жизни файлов, подписками и менеджером паролей",
 };
 
 export const viewport = {
     width: "device-width",
     initialScale: 1,
-    themeColor: "#2563eb",
+    themeColor: "#f4f2ec",
 };
 
 export default function RootLayout({ children }) {

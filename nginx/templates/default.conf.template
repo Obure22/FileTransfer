@@ -7,9 +7,9 @@
 #   BACKEND_UPSTREAM   хост:порт реплик backend  (например backend:8080)
 #   FRONTEND_UPSTREAM  хост:порт реплик frontend (например frontend:3000)
 #
-# Реплики находятся через DNS (в compose — DNS Docker, в Kubernetes — headless
-# Service): nginx периодически переразрешает имя и сам добавляет/удаляет адреса
-# подов, а least_conn распределяет запросы по наименее загруженным репликам.
+# Реплики находятся через DNS (DNS Docker Compose): nginx периодически
+# переразрешает имя и сам добавляет/удаляет адреса реплик,
+# а least_conn распределяет запросы по наименее загруженным репликам.
 
 resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
 resolver_timeout 5s;
@@ -68,8 +68,9 @@ server {
     listen 8080;
     server_name _;
 
-    # Большие файлы: до 100 МБ (лимит backend) + запас на multipart-обёртку
-    client_max_body_size 110m;
+    # Большие файлы: до 2 ГБ (тариф Transfer+++) + запас на multipart-обёртку.
+    # Для бесплатного тарифа и младших подписок фактический лимит меньше — его проверяет backend.
+    client_max_body_size 2100m;
     client_body_timeout 120s;
     send_timeout 120s;
 

@@ -26,6 +26,21 @@ public class UserEntity {
     @Column(nullable = false)
     private String password;
 
+    // Подписка: тариф (FREE / PLUS / PLUS_PLUS / PLUS_PLUS_PLUS) и срок её действия.
+    // Истёкшая подписка трактуется как FREE (см. SubscriptionService).
+    @Column(name = "subscription_plan", length = 32)
+    private String subscriptionPlan = "FREE";
+
+    @Column(name = "subscription_expires_at")
+    private java.time.LocalDateTime subscriptionExpiresAt;
+
+    // Помесячный учёт скачанного трафика: период в формате YYYY-MM и израсходованные байты
+    @Column(name = "traffic_period", length = 7)
+    private String trafficPeriod;
+
+    @Column(name = "traffic_used_bytes")
+    private Long trafficUsedBytes = 0L;
+
     // Один пользователь может иметь несколько файлов
     @JsonManagedReference
     @OneToMany(mappedBy = "owner", cascade = CascadeType.ALL, fetch = FetchType.LAZY)

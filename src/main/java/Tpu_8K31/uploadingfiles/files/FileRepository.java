@@ -13,6 +13,9 @@ public interface FileRepository extends JpaRepository<FileEntity, Long> {
     FileEntity findByUniqueFileName(String uniqueFileName);
     List<FileEntity> findByDeleteAtBefore(LocalDateTime time);
 
+    // Количество файлов пользователя (ownerId — колонка распределения Citus)
+    long countByOwnerId(Long ownerId);
+
     // Атомарно увеличивает счётчик скачиваний, только если лимит ещё не исчерпан.
     // Возвращает 1 при успехе и 0, если лимит достигнут (или файла нет).
     // ownerId — колонка распределения Citus: запрос уходит ровно на один шард.

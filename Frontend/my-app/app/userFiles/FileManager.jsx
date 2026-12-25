@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 
 export default function FileManager() {
     const [files, setFiles] = useState([]);
+    const [subscription, setSubscription] = useState(null);
     const [loading, setLoading] = useState(true);
 
     const fetchFiles = useCallback(async () => {
@@ -23,9 +24,26 @@ export default function FileManager() {
         }
     }, []);
 
+    const fetchSubscription = useCallback(async () => {
+        try {
+            const response = await apiFetch(`/api/subscription`);
+            if (response.ok) {
+                setSubscription(await response.json());
+            }
+        } catch {
+            // лимиты не критичны для отображения списка
+        }
+    }, []);
+
     useEffect(() => {
         fetchFiles();
-    }, [fetchFiles]);
+        fetchSubscription();
+    }, [fetchFiles, fetchSubscription]);
+
+    const refreshAll = useCallback(() => {
+        fetchFiles();
+        fetchSubscription();
+    }, [fetchFiles, fetchSubscription]);
 
     return (
         <div className="files-manager">
@@ -37,8 +55,8 @@ export default function FileManager() {
             </div>
 
             <div className="panels-grid">
-                <FormUpload fetchWhenUploaded={fetchFiles} />
-                <DownloadByLink onDownloaded={fetchFiles} />
+                <FormUpload fetchWhenUploaded={refreshAll} subscription={subscription} />
+                <DownloadByLink onDownloaded={refreshAll} />
             </div>
 
             <section className="files-section">
@@ -48,7 +66,7 @@ export default function FileManager() {
                 </div>
                 {loading
                     ? <p className="empty-state">Загрузка…</p>
-                    : <FilesList files={files} onRefresh={fetchFiles} />
+                    : <FilesList files={files} onRefresh={refreshAll} />
                 }
             </section>
         </div>

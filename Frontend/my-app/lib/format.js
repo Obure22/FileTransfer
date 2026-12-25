@@ -23,3 +23,21 @@ export function formatDate(iso) {
     if (!date) return "";
     return date.toLocaleString("ru-RU");
 }
+
+// Объём трафика/лимита: «0 ГБ», «120 МБ», «12,3 ГБ».
+// Ноль показываем в гигабайтах, чтобы полоска трафика читалась как «0 ГБ из 10 ГБ».
+export function formatTraffic(bytes) {
+    if (bytes == null) return "";
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return "0 ГБ";
+    const gb = value / (1024 * 1024 * 1024);
+    if (gb >= 1) {
+        const rounded = Math.round(gb * 10) / 10;
+        return `${rounded.toLocaleString("ru-RU")} ГБ`;
+    }
+    const mb = value / (1024 * 1024);
+    if (mb >= 1) return `${Math.round(mb)} МБ`;
+    const kb = value / 1024;
+    if (kb >= 1) return `${Math.round(kb)} КБ`;
+    return `${Math.round(value)} Б`;
+}
