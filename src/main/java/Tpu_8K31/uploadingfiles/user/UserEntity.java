@@ -34,8 +34,8 @@ public class UserEntity {
     @Column(name = "subscription_expires_at")
     private java.time.LocalDateTime subscriptionExpiresAt;
 
-    // Помесячный учёт скачанного трафика: период в формате YYYY-MM и израсходованные байты
-    @Column(name = "traffic_period", length = 7)
+    // Посуточный учёт скачанного трафика: период в формате YYYY-MM-DD и израсходованные байты
+    @Column(name = "traffic_period", length = 10)
     private String trafficPeriod;
 
     @Column(name = "traffic_used_bytes")

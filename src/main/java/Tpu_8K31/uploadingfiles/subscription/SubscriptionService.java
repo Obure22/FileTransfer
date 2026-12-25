@@ -8,16 +8,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.List;
 
-// Подписки, лимиты и помесячный учёт трафика.
+// Подписки, лимиты и посуточный учёт трафика.
 //
 // Модель:
 //  - у пользователя есть тариф (FREE / PLUS / PLUS_PLUS / PLUS_PLUS_PLUS) и срок его действия;
-//  - лимит трафика — на календарный месяц (UTC), при смене месяца счётчик сбрасывается;
+//  - лимит трафика — на календарные сутки (UTC), при смене дня счётчик сбрасывается;
 //  - при исчерпании лимита скачивание идёт с ограничением скорости (SLOW_SPEED_BYTES_PER_SECOND);
 //  - лимиты размера файла и количества файлов зависят от тарифа.
 //
@@ -127,7 +127,7 @@ public class SubscriptionService {
     // Выполняется в отдельной транзакции только по reference-таблице users (см. комментарий класса).
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DownloadDecision registerDownload(Long ownerId, long bytes) {
-        String period = YearMonth.now().toString();
+        String period = LocalDate.now().toString();
         userRepository.resetTrafficPeriod(ownerId, period);
         Long usedBeforeRaw = userRepository.findTrafficUsed(ownerId);
         UserEntity user = userRepository.findById(ownerId).orElse(null);
@@ -157,7 +157,7 @@ public class SubscriptionService {
 
     private SubscriptionInfoDTO buildInfo(UserEntity user) {
         SubscriptionPlan plan = resolvePlan(user);
-        String period = YearMonth.now().toString();
+        String period = LocalDate.now().toString();
         long used = 0L;
         if (period.equals(user.getTrafficPeriod()) && user.getTrafficUsedBytes() != null) {
             used = Math.max(0L, user.getTrafficUsedBytes());
@@ -166,7 +166,7 @@ public class SubscriptionService {
         long remaining = Math.max(0L, quota - used);
         long fileCount = fileRepository.countByOwnerId(user.getId());
         LocalDateTime expiresAt = plan.isPaid() ? user.getSubscriptionExpiresAt() : null;
-        LocalDateTime resetAt = YearMonth.now().plusMonths(1).atDay(1).atStartOfDay();
+        LocalDateTime resetAt = LocalDate.now().plusDays(1).atStartOfDay();
         return new SubscriptionInfoDTO(
                 plan.getId(),
                 plan.getDisplayName(),

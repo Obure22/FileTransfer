@@ -20,7 +20,7 @@ export default function MainPage() {
                 </p>
                 <ul className="hero-features">
                     <li>До 100 МБ бесплатно, до 2 ГБ по подписке</li>
-                    <li>10 ГБ трафика в месяц на обычной скорости</li>
+                    <li>6 ГБ трафика в сутки на обычной скорости</li>
                     <li>Автоудаление по таймеру и менеджер паролей</li>
                 </ul>
                 <div className="hero-actions">

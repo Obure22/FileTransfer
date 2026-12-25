@@ -115,7 +115,7 @@ function TrafficMeter({ subscription }) {
     const used = subscription.trafficUsedBytes || 0;
     const quota = subscription.trafficQuotaBytes || 1;
     const percent = Math.min(100, Math.max(0, (used / quota) * 100));
-    const title = `Трафик за месяц: ${formatTraffic(used)} из ${formatTraffic(quota)}`
+    const title = `Трафик за сутки: ${formatTraffic(used)} из ${formatTraffic(quota)}`
         + (subscription.throttled ? " — лимит исчерпан, скорость ограничена" : "");
     return (
         <Link

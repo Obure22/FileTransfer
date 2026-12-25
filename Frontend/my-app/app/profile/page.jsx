@@ -107,7 +107,7 @@ export default function ProfilePage() {
 
                     <div className="subscription-card">
                         <div className="traffic-head">
-                            <span className="traffic-label">Трафик за месяц</span>
+                            <span className="traffic-label">Трафик за сутки</span>
                             <span className="traffic-value">
                                 {formatTraffic(used)} из {formatTraffic(quota)}
                                 <span className="traffic-remaining"> · осталось {formatTraffic(subscription.trafficRemainingBytes)}</span>
@@ -119,7 +119,7 @@ export default function ProfilePage() {
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={Math.round(percent)}
-                            aria-label="Израсходованный трафик за месяц"
+                            aria-label="Израсходованный трафик за сутки"
                         >
                             <span className="traffic-bar-fill" style={{ width: `${percent}%` }} />
                         </div>
@@ -149,7 +149,7 @@ export default function ProfilePage() {
                             <dd>{subscription.fileCount} из {subscription.maxFiles}</dd>
                         </div>
                         <div className="profile-row">
-                            <dt>Трафик в месяц</dt>
+                            <dt>Трафик в сутки</dt>
                             <dd>{formatTraffic(quota)} на обычной скорости</dd>
                         </div>
                         <div className="profile-row">
@@ -182,7 +182,7 @@ export default function ProfilePage() {
                                     <ul className="plan-limits">
                                         <li>Файл до {formatTraffic(plan.maxFileSizeBytes)}</li>
                                         <li>До {plan.maxFiles} файлов</li>
-                                        <li>{formatTraffic(plan.trafficQuotaBytes)} трафика в месяц</li>
+                                        <li>{formatTraffic(plan.trafficQuotaBytes)} трафика в сутки</li>
                                         <li>После лимита — {formatTraffic(plan.slowSpeedBytesPerSecond)}/с</li>
                                     </ul>
                                     <button

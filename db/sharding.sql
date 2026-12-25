@@ -189,6 +189,22 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------
+-- 5a. Расширение колонки периода трафика: раньше хранился месяц (YYYY-MM, 7),
+--     теперь сутки (YYYY-MM-DD, 10). Идемпотентно, для уже существующих БД.
+-- ---------------------------------------------------------------------
+DO $$
+DECLARE
+    len integer;
+BEGIN
+    SELECT character_maximum_length INTO len
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'traffic_period';
+    IF len IS NOT NULL AND len < 10 THEN
+        ALTER TABLE public.users ALTER COLUMN traffic_period TYPE varchar(10);
+    END IF;
+END $$;
+
+-- ---------------------------------------------------------------------
 -- 6. Распределяем таблицы по owner_id: один тип колонки (bigint) и одинаковый
 --    набор worker-узлов дают общую colocation-группу — таблицы одного
 --    пользователя лежат на одном шарде и джойнятся локально.

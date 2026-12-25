@@ -117,7 +117,7 @@ export default function FilesList({ files, onRefresh }) {
             return;
         }
         if (response.headers.get("X-Download-Throttled") === "1") {
-            showToast("Лимит трафика исчерпан — скорость скачивания ограничена до 256 КБ/с");
+            showToast("Суточный лимит трафика исчерпан — скорость скачивания ограничена до 256 КБ/с");
         }
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
