@@ -1,9 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-    <rect width="32" height="32" rx="6" fill="#1a1a18"/>
-    <g fill="none" stroke="#f4f2ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 8v16"/>
-        <path d="M8 12l4-4 4 4"/>
-        <path d="M20 24V8"/>
-        <path d="M16 20l4 4 4-4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="FileTransfer">
+    <g transform="translate(-19.5 -9.5)" shape-rendering="geometricPrecision">
+        <path d="M139.5 20.5 L249 129.5 L139.5 239 L30 129.5 Z" fill="#7f7f7f"/>
+        <path d="M139.5 26.5 L243 129.5 L139.5 233 L36 129.5 Z" fill="#880015"/>
+        <path d="M195.5 82 L243 129.5 L195.5 177 Z" fill="#ed1c24"/>
+        <rect x="87" y="72" width="109" height="121" rx="15" ry="15" fill="#7f7f7f"/>
+        <rect x="92" y="77" width="99" height="111" rx="10" ry="10" fill="#ed1c24"/>
+        <path d="M140.5 71.5 L171.5 133.5 L157 133.5 L157 192 L124 192 L124 133.5 L109.5 133.5 Z" fill="#c3c3c3"/>
+        <path d="M140.5 79.5 L165.5 129.5 L152 129.5 L152 187 L129 187 L129 129.5 L115.5 129.5 Z" fill="#22b14c"/>
     </g>
 </svg>

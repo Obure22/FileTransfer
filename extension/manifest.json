@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FileTransfer — скачивание через сервис",
   "short_name": "FileTransfer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Выберите кнопку скачивания на сайте — файл скачает сервер FileTransfer и добавит его в ваши файлы.",
   "minimum_chrome_version": "102",
   "permissions": [

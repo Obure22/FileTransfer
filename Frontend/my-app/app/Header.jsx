@@ -70,7 +70,7 @@ export default function Header() {
             <header className="header">
                 <div className="header-inner">
                     <div className="header-div">
-                        <Link href="/" className="header-div-text">FileTransfer</Link>
+                        <Link href="/" className="header-div-text"><img src="/logo.svg" alt="" className="header-logo" width="28" height="28" aria-hidden="true" />FileTransfer</Link>
                     </div>
                 </div>
             </header>
@@ -85,7 +85,7 @@ export default function Header() {
         <header className="header">
             <div className="header-inner">
                 <div className="header-div">
-                    <Link href="/" className="header-div-text">FileTransfer</Link>
+                    <Link href="/" className="header-div-text"><img src="/logo.svg" alt="" className="header-logo" width="28" height="28" aria-hidden="true" />FileTransfer</Link>
                     {authenticated && (
                         <nav className="header-nav" aria-label="Основная навигация">
                             <Link href="/userFiles" className={filesActive ? "active" : ""} aria-current={filesActive ? "page" : undefined}>Мои файлы</Link>

@@ -121,7 +121,7 @@ a:hover {
 
 .header-div-text {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 2px;
     color: var(--ink);
     font-family: var(--font-serif);
@@ -141,6 +141,14 @@ a:hover {
 .header-div-text:hover {
     text-decoration: none;
     color: var(--accent);
+}
+
+.header-logo {
+    display: block;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    margin-right: 4px;
 }
 
 .header-nav {
@@ -1360,6 +1368,11 @@ main.center-main .form-error {
     .header-div-text {
         order: 1;
         font-size: 1.15rem;
+    }
+
+    .header-logo {
+        width: 24px;
+        height: 24px;
     }
 
     .header-profile-div {
