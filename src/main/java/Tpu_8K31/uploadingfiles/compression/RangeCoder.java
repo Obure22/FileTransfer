@@ -1,7 +1,6 @@
 package Tpu_8K31.uploadingfiles.compression;
 
-import java.io.IOException;
-import java.io.OutputStream;
+import java.util.Arrays;
 
 /**
  * Бинарный адаптивный range-кодер (арифметическое кодирование по битам) —
@@ -23,22 +22,45 @@ final class RangeCoder {
 
     static int[] newModel(int size) {
         int[] probs = new int[size];
-        java.util.Arrays.fill(probs, PROB_TOTAL / 2);
+        Arrays.fill(probs, PROB_TOTAL / 2);
         return probs;
     }
 
+    // Сжатые данные выросли до исходного размера блока — кодирование прекращается,
+    // блок сохраняется как STORED. Исключение бросается один раз и без стектрейса.
+    static final class LimitExceeded extends RuntimeException {
+        LimitExceeded() {
+            super(null, null, false, false);
+        }
+    }
+
     static final class Encoder {
-        private final OutputStream out;
+        private final int limit;
+        private byte[] buf;
+        private int len;
         private long low = 0L;
         private long range = 0xFFFFFFFFL;
         private int cacheByte = 0;
         private long cacheSize = 1L;
 
-        Encoder(OutputStream out) {
-            this.out = out;
+        Encoder(int initialCapacity, int limit) {
+            this.limit = limit;
+            this.buf = new byte[Math.max(16, Math.min(initialCapacity, limit))];
         }
 
-        void encodeBit(int[] probs, int index, int bit) throws IOException {
+        // Собственный буфер вместо synchronized ByteArrayOutputStream: в горячем цикле
+        // один короткий байтовый поток без блокировок и виртуальных вызовов.
+        private void putByte(int b) {
+            if (len >= limit) {
+                throw new LimitExceeded();
+            }
+            if (len == buf.length) {
+                buf = Arrays.copyOf(buf, Math.min(limit, buf.length * 2));
+            }
+            buf[len++] = (byte) b;
+        }
+
+        void encodeBit(int[] probs, int index, int bit) {
             int p = probs[index];
             long bound = (range >>> PROB_BITS) * p;
             if (bit == 0) {
@@ -55,7 +77,7 @@ final class RangeCoder {
             }
         }
 
-        void encodeDirectBits(long value, int count) throws IOException {
+        void encodeDirectBits(long value, int count) {
             for (int i = count - 1; i >= 0; i--) {
                 range >>>= 1;
                 if (((value >>> i) & 1L) != 0) {
@@ -68,12 +90,12 @@ final class RangeCoder {
             }
         }
 
-        private void shiftLow() throws IOException {
+        private void shiftLow() {
             long low32 = low & 0xFFFFFFFFL;
             if ((low >>> 32) != 0 || low32 < 0xFF000000L) {
                 int temp = cacheByte;
                 do {
-                    out.write(temp + (int) (low >>> 32));
+                    putByte(temp + (int) (low >>> 32));
                     temp = 0xFF;
                 } while (--cacheSize != 0);
                 cacheByte = (int) ((low32 >>> 24) & 0xFF);
@@ -82,10 +104,14 @@ final class RangeCoder {
             low = (low32 & 0x00FFFFFFL) << 8;
         }
 
-        void finish() throws IOException {
+        void finish() {
             for (int i = 0; i < 5; i++) {
                 shiftLow();
             }
+        }
+
+        byte[] toByteArray() {
+            return Arrays.copyOf(buf, len);
         }
     }
 

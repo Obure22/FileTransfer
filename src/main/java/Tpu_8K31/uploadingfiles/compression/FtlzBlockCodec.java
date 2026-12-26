@@ -1,15 +1,16 @@
 package Tpu_8K31.uploadingfiles.compression;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.OutputStream;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
  * Собственный блочный кодек FT-LZ (часть формата FTC1).
  *
  * Это не обёртка над готовыми библиотеками, а собственная реализация:
- *  - LZ77-поиск совпадений по цепочкам хешей (блок до 4 МБ, окно = блок);
+ *  - LZ77-поиск совпадений по таблице хешей: на каждый хеш хранятся последние
+ *    HASH_WAYS позиций, поэтому кандидаты лежат рядом в памяти (блок до 4 МБ, окно = блок);
  *  - список из 4 последних расстояний (rep-расстояния) как в LZMA-подобных схемах;
  *  - адаптивный бинарный range-кодер;
  *  - контекстные вероятностные модели: литералы с контекстом по старшему полубайту
@@ -24,10 +25,15 @@ public final class FtlzBlockCodec {
 
     static final int MIN_MATCH = 3;
     static final int MAX_MATCH = 273;
-    static final int MAX_CHAIN = 48;
+    // Таблица хешей: на каждый хеш хранятся последние HASH_WAYS позиций (кольцевой
+    // буфер). В отличие от цепочек prev[], все кандидаты лежат рядом в памяти —
+    // поиск читает последовательные слоты вместо случайных промахов по 16 МБ.
+    static final int HASH_WAYS = 32;
+    static final int HASH_WAYS_BITS = Integer.numberOfTrailingZeros(HASH_WAYS);
+    static final int HASH_MASK = HASH_WAYS - 1;
+    private static final int LAZY_WAYS = 32;
     static final int NICE_LEN = 128;
     static final int HASH_BITS = 17;
-    static final int HASH_SIZE = 1 << HASH_BITS;
 
     static final int LC = 4;
     static final int LITERAL_CONTEXTS = 1 << LC;
@@ -37,6 +43,12 @@ public final class FtlzBlockCodec {
     static final int STATES = 3; // 0 — после литерала/начало, 1 — после совпадения, 2 — после rep-совпадения
     static final int LEN_TREE_BITS = 9; // значения 0..271 (длина 2..273)
     static final int DIST_SLOT_BITS = 6;
+
+    // Сравнение 8 байт за раз при поиске длины совпадения (порядок байт не важен —
+    // сравниваем только на равенство, а номер первого различающегося байта берём
+    // из младших байтов little-endian представления).
+    private static final VarHandle LONG_LE =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
     private FtlzBlockCodec() {
     }
@@ -49,17 +61,13 @@ public final class FtlzBlockCodec {
         if (raw == null || raw.length == 0 || looksIncompressible(raw)) {
             return null;
         }
-        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(raw.length, 64 * 1024));
-        LimitedOutputStream limited = new LimitedOutputStream(out, raw.length);
-        RangeCoder.Encoder rc = new RangeCoder.Encoder(limited);
+        RangeCoder.Encoder rc = new RangeCoder.Encoder(Math.min(raw.length, 64 * 1024), raw.length);
         try {
             encode(rc, raw);
-        } catch (AbortException e) {
+        } catch (RangeCoder.LimitExceeded e) {
             return null;
-        } catch (IOException e) {
-            throw new CompressionException("Не удалось сжать блок", e);
         }
-        byte[] result = out.toByteArray();
+        byte[] result = rc.toByteArray();
         return result.length < raw.length ? result : null;
     }
 
@@ -74,7 +82,7 @@ public final class FtlzBlockCodec {
         decode(compressed, out);
     }
 
-    private static void encode(RangeCoder.Encoder rc, byte[] src) throws IOException {
+    private static void encode(RangeCoder.Encoder rc, byte[] src) {
         final int n = src.length;
 
         int[] isMatch = RangeCoder.newModel(STATES * POS_STATES);
@@ -87,9 +95,11 @@ public final class FtlzBlockCodec {
         int[] distLowTrees = RangeCoder.newModel(4 * 16);
         int[] literalProbs = RangeCoder.newModel(LITERAL_CONTEXTS * LITERAL_PROBS);
 
-        int[] head = new int[HASH_SIZE];
-        Arrays.fill(head, -1);
-        int[] prev = new int[n];
+        int hashBits = hashBitsFor(n);
+        int hashShift = 32 - hashBits;
+        int hashSize = 1 << hashBits;
+        int[] table = new int[hashSize * HASH_WAYS];
+        int[] nextSlot = new int[hashSize];
 
         int[] rep = new int[4]; // расстояния (в байтах), 0 — ещё не задано
         int state = 0;
@@ -117,34 +127,39 @@ public final class FtlzBlockCodec {
                 }
             }
 
-            // 2. Ищем новое совпадение по цепочке хешей. Пропущенные позиции
+            // 2. Ищем новое совпадение по таблице хешей. Пропущенные позиции
             //    (внутри ранее выбранных совпадений) тоже добавляем в таблицу,
-            //    чтобы цепочки оставались плотными и находили более длинные совпадения.
-            int candStart;
-            if (lastInserted >= pos) {
-                // Позиция уже вставлена при отложенной проверке (lazy matching).
-                candStart = prev[pos];
-            } else {
+            //    чтобы находить более длинные совпадения.
+            if (lastInserted < pos) {
                 // Внутри длинных совпадений добавляем только последние 32 позиции:
                 // этого достаточно для поиска, а время на мегабайтных повторах не тратится.
                 int startQ = Math.max(lastInserted + 1, pos - 32);
                 for (int q = startQ; q < pos; q++) {
                     if (q + MIN_MATCH <= n) {
-                        insertHash(src, q, head, prev);
+                        insertHash(src, q, table, nextSlot, hashShift);
                     }
                 }
-                candStart = pos + MIN_MATCH <= n ? insertHash(src, pos, head, prev) : -1;
+                if (pos + MIN_MATCH <= n) {
+                    insertHash(src, pos, table, nextSlot, hashShift);
+                }
                 lastInserted = pos;
             }
 
             int bestLen = 0;
             int bestDist = 0;
-            if (candStart >= 0 && bestRepLen < NICE_LEN) {
-                int chain = 0;
-                int cand = candStart;
-                while (cand >= 0 && chain < MAX_CHAIN) {
-                    chain++;
-                    // Быстрая отбраковка: если байт на позиции лучшей длины не совпал, цепочка дальше не нужна.
+            if (pos + MIN_MATCH <= n && bestRepLen < NICE_LEN) {
+                int h = hash(src, pos, hashShift);
+                int base = h << HASH_WAYS_BITS;
+                int total = nextSlot[h];
+                int used = Math.min(total, HASH_WAYS);
+                int slotIdx = (total - 1) & HASH_MASK;
+                for (int k = 0; k < used; k++) {
+                    int cand = table[base + slotIdx];
+                    slotIdx = (slotIdx - 1) & HASH_MASK;
+                    if (cand >= pos) {
+                        continue; // сама текущая позиция, уже вставленная в таблицу
+                    }
+                    // Быстрая отбраковка: если байт на позиции лучшей длины не совпал, кандидат не нужен.
                     if (bestLen == 0
                             || (cand + bestLen < n && src[cand + bestLen] == src[pos + bestLen])) {
                         int len = matchLength(src, cand, pos, maxLen);
@@ -156,7 +171,6 @@ public final class FtlzBlockCodec {
                             }
                         }
                     }
-                    cand = prev[cand];
                 }
             }
 
@@ -189,13 +203,11 @@ public final class FtlzBlockCodec {
                 // выгоднее выдать литерал, а совпадение начать со следующего байта.
                 boolean defer = false;
                 if (bestLen < NICE_LEN && pos + 1 + MIN_MATCH <= n) {
-                    int h2 = hash(src, pos + 1);
-                    int cand2 = head[h2];
-                    prev[pos + 1] = cand2;
-                    head[h2] = pos + 1;
+                    insertHash(src, pos + 1, table, nextSlot, hashShift);
                     lastInserted = pos + 1;
                     int maxLen2 = Math.min(MAX_MATCH, n - (pos + 1));
-                    int nextLen = searchBestLength(src, n, pos + 1, prev[pos + 1], prev, maxLen2, 16);
+                    int nextLen = searchBestLength(src, n, pos + 1, table, nextSlot, hashShift,
+                            maxLen2, LAZY_WAYS);
                     defer = nextLen > bestLen + 1;
                 }
                 if (defer) {
@@ -224,28 +236,35 @@ public final class FtlzBlockCodec {
     }
 
     private static void emitLiteral(RangeCoder.Encoder rc, int[] isMatch, int[] literalProbs,
-                                    int state, int posState, int pos, byte[] src, int rep0) throws IOException {
+                                    int state, int posState, int pos, byte[] src, int rep0) {
         rc.encodeBit(isMatch, state * POS_STATES + posState, 0);
         int prevByte = pos > 0 ? (src[pos - 1] & 0xFF) : 0;
         int ctx = prevByte >>> (8 - LC);
         encodeLiteral(rc, literalProbs, ctx, state, pos, src, rep0, src[pos] & 0xFF);
     }
 
-    private static int insertHash(byte[] src, int pos, int[] head, int[] prev) {
-        int h = hash(src, pos);
-        int old = head[h];
-        prev[pos] = old;
-        head[h] = pos;
-        return old;
+    private static void insertHash(byte[] src, int pos, int[] table, int[] nextSlot, int hashShift) {
+        int h = hash(src, pos, hashShift);
+        int slot = nextSlot[h]++;
+        table[(h << HASH_WAYS_BITS) + (slot & HASH_MASK)] = pos;
     }
 
-    // Длина лучшего совпадения на позиции pos, начиная с кандидата cand (для lazy matching).
-    private static int searchBestLength(byte[] src, int n, int pos, int cand, int[] prev,
-                                        int maxLen, int maxChain) {
+    // Длина лучшего совпадения на позиции pos (для lazy matching): просматриваем
+    // не более maxCandidates последних позиций с тем же хешем.
+    private static int searchBestLength(byte[] src, int n, int pos, int[] table, int[] nextSlot,
+                                        int hashShift, int maxLen, int maxCandidates) {
+        int h = hash(src, pos, hashShift);
+        int base = h << HASH_WAYS_BITS;
+        int total = nextSlot[h];
+        int used = Math.min(Math.min(total, HASH_WAYS), maxCandidates);
+        int slotIdx = (total - 1) & HASH_MASK;
         int best = 0;
-        int chain = 0;
-        while (cand >= 0 && chain < maxChain) {
-            chain++;
+        for (int k = 0; k < used; k++) {
+            int cand = table[base + slotIdx];
+            slotIdx = (slotIdx - 1) & HASH_MASK;
+            if (cand >= pos) {
+                continue;
+            }
             if (best == 0 || (cand + best < n && src[cand + best] == src[pos + best])) {
                 int len = matchLength(src, cand, pos, maxLen);
                 if (len > best && len >= MIN_MATCH) {
@@ -255,7 +274,6 @@ public final class FtlzBlockCodec {
                     }
                 }
             }
-            cand = prev[cand];
         }
         return best;
     }
@@ -384,8 +402,18 @@ public final class FtlzBlockCodec {
             if (len > n - pos) {
                 throw new CompressionException("Повреждённый блок FT-LZ: длина совпадения за пределами блока");
             }
-            for (int k = 0; k < len; k++) {
-                out[pos + k] = out[pos + k - dist];
+            if (dist >= len) {
+                System.arraycopy(out, pos - dist, out, pos, len);
+            } else {
+                // Перекрывающееся совпадение (например, run из одного байта): сначала
+                // копируем период dist, затем удваиваем уже записанный фрагмент.
+                System.arraycopy(out, pos - dist, out, pos, dist);
+                int copied = dist;
+                while (copied < len) {
+                    int chunk = Math.min(copied, len - copied);
+                    System.arraycopy(out, pos, out, pos + copied, chunk);
+                    copied += chunk;
+                }
             }
             pos += len;
         }
@@ -393,23 +421,43 @@ public final class FtlzBlockCodec {
 
     private static int matchLength(byte[] src, int a, int b, int maxLen) {
         int len = 0;
+        while (len + 8 <= maxLen) {
+            long x = (long) LONG_LE.get(src, a + len);
+            long y = (long) LONG_LE.get(src, b + len);
+            long diff = x ^ y;
+            if (diff != 0L) {
+                return len + (Long.numberOfTrailingZeros(diff) >>> 3);
+            }
+            len += 8;
+        }
         while (len < maxLen && src[a + len] == src[b + len]) {
             len++;
         }
         return len;
     }
 
-    private static int hash(byte[] src, int pos) {
+    private static int hash(byte[] src, int pos, int hashShift) {
         int v = ((src[pos] & 0xFF) << 16)
                 | ((src[pos + 1] & 0xFF) << 8)
                 | (src[pos + 2] & 0xFF);
-        return (v * 0x9E3779B1) >>> (32 - HASH_BITS);
+        return (v * 0x9E3779B1) >>> hashShift;
+    }
+
+    // Для маленьких блоков незачем держать таблицу на 2^17 хешей: уменьшаем её
+    // так, чтобы на бакет приходилось примерно 4 исходных позиции (не меньше 64 бакетов).
+    private static int hashBitsFor(int n) {
+        int bits = HASH_BITS;
+        int target = Math.max(64, n >> 2);
+        while (bits > 6 && (1 << bits) > target) {
+            bits--;
+        }
+        return bits;
     }
 
     // --- Кодирование литерала (с учётом ожидаемого байта после совпадения) ---
 
     private static void encodeLiteral(RangeCoder.Encoder rc, int[] probs, int ctx, int state,
-                                      int pos, byte[] src, int rep0, int symbol) throws IOException {
+                                      int pos, byte[] src, int rep0, int symbol) {
         int base = ctx * LITERAL_PROBS;
         int s = 1;
         if (state != 0 && rep0 > 0 && pos >= rep0) {
@@ -473,8 +521,7 @@ public final class FtlzBlockCodec {
     // dist-1 < 4 -> слот 0..3 без доп. битов; иначе слот = floor(log2(dist-1)) + 2,
     // доп. биты = слот - 2: старшие кодируются прямыми битами, младшие 4 — адаптивным деревом.
 
-    private static void encodeDistance(RangeCoder.Encoder rc, int[] slotTree, int[] lowTrees, int dist)
-            throws IOException {
+    private static void encodeDistance(RangeCoder.Encoder rc, int[] slotTree, int[] lowTrees, int dist) {
         int v = dist - 1;
         int slot;
         int extraBits;
@@ -527,8 +574,7 @@ public final class FtlzBlockCodec {
 
     // --- Деревья битов ---
 
-    private static void encodeTree(RangeCoder.Encoder rc, int[] probs, int base, int bits, int symbol)
-            throws IOException {
+    private static void encodeTree(RangeCoder.Encoder rc, int[] probs, int base, int bits, int symbol) {
         int m = 1;
         for (int i = bits - 1; i >= 0; i--) {
             int bit = (symbol >>> i) & 1;
@@ -545,8 +591,7 @@ public final class FtlzBlockCodec {
         return m - (1 << bits);
     }
 
-    private static void encodeReverseTree(RangeCoder.Encoder rc, int[] probs, int base, int bits, int symbol)
-            throws IOException {
+    private static void encodeReverseTree(RangeCoder.Encoder rc, int[] probs, int base, int bits, int symbol) {
         int m = 1;
         for (int i = 0; i < bits; i++) {
             int bit = (symbol >>> i) & 1;
@@ -566,41 +611,4 @@ public final class FtlzBlockCodec {
         return symbol;
     }
 
-    // --- Вспомогательное ---
-
-    private static final class AbortException extends IOException {
-        AbortException() {
-            super("compression aborted", null);
-        }
-    }
-
-    // Прерывает кодирование, как только сжатых байт стало не меньше исходных.
-    private static final class LimitedOutputStream extends OutputStream {
-        private final ByteArrayOutputStream target;
-        private final int limit;
-        private int count;
-
-        LimitedOutputStream(ByteArrayOutputStream target, int limit) {
-            this.target = target;
-            this.limit = limit;
-        }
-
-        @Override
-        public void write(int b) throws IOException {
-            if (count >= limit) {
-                throw new AbortException();
-            }
-            target.write(b);
-            count++;
-        }
-
-        @Override
-        public void write(byte[] b, int off, int len) throws IOException {
-            if (count + len > limit) {
-                throw new AbortException();
-            }
-            target.write(b, off, len);
-            count += len;
-        }
-    }
 }

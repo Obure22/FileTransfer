@@ -223,4 +223,59 @@ class FtcContainerTest {
         assertEquals(expected, header.blockCount());
         assertTrue(header.blockCount() > 0);
     }
+
+    @Test
+    void parallelCompressionIsDeterministicAcrossManyBlocks() throws IOException {
+        // Чередуем сжимаемые и несжимаемые блоки, чтобы задачи завершались в разном порядке:
+        // файл всё равно должен побайтно совпадать при повторном сжатии.
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        Random random = new Random(1234);
+        for (int i = 0; i < 24; i++) {
+            if (i % 3 == 1) {
+                byte[] noise = new byte[3000];
+                random.nextBytes(noise);
+                data.writeBytes(noise);
+            } else {
+                data.writeBytes(("Блок " + i + ": FileTransfer FTC1 повторяющийся текст. ".repeat(60))
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        byte[] input = data.toByteArray();
+        Path first = dir.resolve("first.ftc");
+        Path second = dir.resolve("second.ftc");
+        try (InputStream in = new ByteArrayInputStream(input)) {
+            FtcContainer.compress(in, first, 1024);
+        }
+        try (InputStream in = new ByteArrayInputStream(input)) {
+            FtcContainer.compress(in, second, 1024);
+        }
+        assertArrayEquals(Files.readAllBytes(first), Files.readAllBytes(second));
+
+        ByteArrayOutputStream restored = new ByteArrayOutputStream();
+        try (InputStream in = Files.newInputStream(second)) {
+            assertEquals(input.length, FtcContainer.decompress(in, restored));
+        }
+        assertArrayEquals(input, restored.toByteArray());
+    }
+
+    @Test
+    void multiBlockStreamCanBeClosedAfterReadingOnlyPrefix() throws IOException {
+        byte[] data = "частичное чтение многоблочного потока FTC1. ".repeat(500)
+                .getBytes(StandardCharsets.UTF_8);
+        Path file = dir.resolve("partial.ftc");
+        try (InputStream in = new ByteArrayInputStream(data)) {
+            FtcContainer.compress(in, file, 1024);
+        }
+        try (FtcInputStream in = new FtcInputStream(Files.newInputStream(file))) {
+            byte[] prefix = new byte[100];
+            assertEquals(100, in.read(prefix));
+            assertArrayEquals(Arrays.copyOf(data, 100), prefix);
+            // закрываем, не дочитав до конца: фоновый префетчер должен корректно остановиться
+        }
+        try (InputStream in = Files.newInputStream(file)) {
+            ByteArrayOutputStream restored = new ByteArrayOutputStream();
+            assertEquals(data.length, FtcContainer.decompress(in, restored));
+            assertArrayEquals(data, restored.toByteArray());
+        }
+    }
 }

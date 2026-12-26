@@ -8,17 +8,32 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Потоковый контейнер FTC1: запись (сжатие в файл) и чтение заголовка.
  *
- * Сжатие идёт потоково, блок за блоком: в памяти одновременно только один
- * исходный блок (по умолчанию 4 МБ) и один сжатый блок, поэтому файлы до
- * 2 ГБ обрабатываются с ограниченной памятью. Заголовок с исходным размером
- * дописывается в начало файла после завершения (RandomAccessFile).
+ * Сжатие идёт потоково, блок за блоком. Блоки независимы, поэтому на машинах
+ * с несколькими ядрами они сжимаются параллельно (до 4 потоков), а записываются
+ * строго в исходном порядке — результат побайтно совпадает с однопоточным.
+ * Число блоков «в работе» ограничено числом потоков, поэтому память остаётся
+ * предсказуемой: на блок 4 МБ приходится около 25 МБ временных буферов.
+ * Заголовок с исходным размером дописывается в начало файла после завершения
+ * (RandomAccessFile). Файлы до 2 ГБ обрабатываются с ограниченной памятью.
  */
 public final class FtcContainer {
+
+    // Больше 4 потоков не даёт выигрыша на реальных дисках и только раздувает
+    // память (у каждого блока свой буфер и таблица цепочек prev).
+    private static final int MAX_WORKERS = 4;
+    private static final int WORKERS = Math.max(1,
+            Math.min(Runtime.getRuntime().availableProcessors(), MAX_WORKERS));
 
     private FtcContainer() {
     }
@@ -43,10 +58,56 @@ public final class FtcContainer {
             raf.setLength(0L);
             raf.write(new byte[FtcFormat.HEADER_SIZE]); // место под заголовок
 
-            byte[] block = new byte[blockSize];
-            byte[] ioBuf = new byte[Math.min(64 * 1024, blockSize)];
-            int filled = 0;
-            int read;
+            if (WORKERS > 1) {
+                originalSize = compressParallel(in, raf, blockSize);
+            } else {
+                originalSize = compressSequential(in, raf, blockSize);
+            }
+            long storedSize = raf.getFilePointer();
+            raf.seek(0L);
+            raf.write(buildHeader(originalSize, blockSize));
+            raf.setLength(storedSize);
+            return new CompressionResult(originalSize, storedSize);
+        }
+    }
+
+    private static long compressSequential(InputStream in, RandomAccessFile raf, int blockSize) throws IOException {
+        long originalSize = 0L;
+        byte[] block = new byte[blockSize];
+        byte[] ioBuf = new byte[Math.min(64 * 1024, blockSize)];
+        int filled = 0;
+        int read;
+        while ((read = in.read(ioBuf)) != -1) {
+            if (read == 0) {
+                continue;
+            }
+            int off = 0;
+            while (off < read) {
+                int take = Math.min(blockSize - filled, read - off);
+                System.arraycopy(ioBuf, off, block, filled, take);
+                filled += take;
+                off += take;
+                originalSize += take;
+                if (filled == blockSize) {
+                    writeBlock(raf, block, filled);
+                    filled = 0;
+                }
+            }
+        }
+        if (filled > 0) {
+            writeBlock(raf, block, filled);
+        }
+        return originalSize;
+    }
+
+    private static long compressParallel(InputStream in, RandomAccessFile raf, int blockSize) throws IOException {
+        long originalSize = 0L;
+        ArrayDeque<Future<BlockResult>> pending = new ArrayDeque<>();
+        byte[] ioBuf = new byte[Math.min(64 * 1024, blockSize)];
+        byte[] block = new byte[blockSize];
+        int filled = 0;
+        int read;
+        try {
             while ((read = in.read(ioBuf)) != -1) {
                 if (read == 0) {
                     continue;
@@ -59,25 +120,63 @@ public final class FtcContainer {
                     off += take;
                     originalSize += take;
                     if (filled == blockSize) {
-                        writeBlock(raf, block, filled);
+                        // Полный блок передаём в пул целиком; следующий читаем в новый буфер.
+                        byte[] raw = block;
+                        block = new byte[blockSize];
                         filled = 0;
+                        submitBlock(pending, raf, raw);
                     }
                 }
             }
             if (filled > 0) {
-                writeBlock(raf, block, filled);
+                submitBlock(pending, raf, Arrays.copyOf(block, filled));
             }
-            long storedSize = raf.getFilePointer();
-            raf.seek(0L);
-            raf.write(buildHeader(originalSize, blockSize));
-            raf.setLength(storedSize);
-            return new CompressionResult(originalSize, storedSize);
+            while (!pending.isEmpty()) {
+                writeResult(raf, await(pending));
+            }
+        } catch (IOException | RuntimeException e) {
+            for (Future<BlockResult> future : pending) {
+                future.cancel(true);
+            }
+            throw e;
+        }
+        return originalSize;
+    }
+
+    // Не даём копиться блокам в памяти: перед постановкой нового ждём самый старый
+    // и сразу пишем его — порядок блоков в файле сохраняется.
+    private static void submitBlock(ArrayDeque<Future<BlockResult>> pending, RandomAccessFile raf, byte[] raw)
+            throws IOException {
+        if (pending.size() >= WORKERS) {
+            writeResult(raf, await(pending));
+        }
+        pending.addLast(CompressionPool.EXECUTOR.submit(() -> compressBlock(raw)));
+    }
+
+    private static BlockResult await(ArrayDeque<Future<BlockResult>> pending) throws IOException {
+        Future<BlockResult> future = pending.removeFirst();
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Сжатие FTC1 прервано", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IOException("Не удалось сжать блок FTC1", cause);
         }
     }
 
-    private static void writeBlock(RandomAccessFile raf, byte[] block, int length) throws IOException {
-        byte[] raw = length == block.length ? block : Arrays.copyOf(block, length);
-        int crc = FtcFormat.crc32c(raw, 0, length);
+    private record BlockResult(int mode, byte[] payload, int rawLength, int crc) {
+    }
+
+    private static BlockResult compressBlock(byte[] raw) {
+        int crc = FtcFormat.crc32c(raw, 0, raw.length);
         byte[] payload = FtlzBlockCodec.compressIfSmaller(raw);
         int mode;
         if (payload == null) {
@@ -86,13 +185,33 @@ public final class FtcContainer {
         } else {
             mode = FtcFormat.MODE_FTLZ;
         }
+        return new BlockResult(mode, payload, raw.length, crc);
+    }
+
+    private static void writeBlock(RandomAccessFile raf, byte[] block, int length) throws IOException {
+        byte[] raw = length == block.length ? block : Arrays.copyOf(block, length);
+        writeResult(raf, compressBlock(raw));
+    }
+
+    private static void writeResult(RandomAccessFile raf, BlockResult result) throws IOException {
         ByteBuffer header = ByteBuffer.allocate(FtcFormat.BLOCK_HEADER_SIZE);
-        header.put((byte) mode);
-        header.putInt(payload.length);
-        header.putInt(length);
-        header.putInt(crc);
+        header.put((byte) result.mode);
+        header.putInt(result.payload.length);
+        header.putInt(result.rawLength);
+        header.putInt(result.crc);
         raf.write(header.array());
-        raf.write(payload);
+        raf.write(result.payload);
+    }
+
+    // Пул потоков-демонов общий на процесс: задачи короткие и независимые, а
+    // разделяемый пул не плодит потоки при множестве одновременных загрузок.
+    private static final class CompressionPool {
+        private static final AtomicInteger THREAD_IDS = new AtomicInteger();
+        static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(WORKERS, runnable -> {
+            Thread thread = new Thread(runnable, "ftc-compress-" + THREAD_IDS.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     private static byte[] buildHeader(long originalSize, int blockSize) {
