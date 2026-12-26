@@ -14,6 +14,9 @@
 resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
 resolver_timeout 5s;
 
+# Не раскрываем версию nginx в заголовках Server и на страницах ошибок
+server_tokens off;
+
 # Формат лога: кроме стандартных полей пишет реплику, обслужившую запрос
 # (upstream=), и тайминги — удобно для отладки балансировки и поиска медленных реплик.
 log_format ft_main '$remote_addr - $remote_user [$time_local] "$request" '
@@ -21,7 +24,7 @@ log_format ft_main '$remote_addr - $remote_user [$time_local] "$request" '
                    'upstream=$upstream_addr rt=$request_time urt=$upstream_response_time';
 
 # Ограничение частоты запросов (per-IP), общее для всех worker-процессов nginx
-limit_req_zone $binary_remote_addr zone=zone_auth:10m rate=15r/s;
+limit_req_zone $binary_remote_addr zone=zone_auth:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=zone_share:10m rate=30r/s;
 limit_req_zone $binary_remote_addr zone=zone_api:10m rate=200r/s;
 limit_conn_zone $binary_remote_addr zone=zone_conn:10m;
@@ -122,7 +125,7 @@ server {
 
     # Вход и регистрация: защита от перебора на уровне балансировщика
     location ~ ^/api/(login|users/register)$ {
-        limit_req zone=zone_auth burst=30 nodelay;
+        limit_req zone=zone_auth burst=10 nodelay;
         limit_req_status 429;
         proxy_pass http://backend_upstream;
     }
@@ -163,6 +166,13 @@ server {
 server {
     listen 3000;
     server_name _;
+
+    # Базовые заголовки безопасности для веб-интерфейса (API-ответы уже получают
+    # заголовки Spring Security). CSP не задаётся: Next.js использует inline-скрипты.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 
     client_max_body_size 10m;
     send_timeout 120s;

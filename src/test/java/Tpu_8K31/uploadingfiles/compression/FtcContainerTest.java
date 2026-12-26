@@ -215,4 +215,12 @@ class FtcContainerTest {
             assertEquals(-1, in.read());
         }
     }
+
+    @Test
+    void headerBlockCountDoesNotOverflowForHugeOriginalSize() {
+        FtcFormat.Header header = new FtcFormat.Header(Long.MAX_VALUE, FtcFormat.DEFAULT_BLOCK_SIZE);
+        long expected = Long.MAX_VALUE / FtcFormat.DEFAULT_BLOCK_SIZE + 1;
+        assertEquals(expected, header.blockCount());
+        assertTrue(header.blockCount() > 0);
+    }
 }

@@ -52,7 +52,9 @@ public final class FtcFormat {
             if (originalSize <= 0) {
                 return 0L;
             }
-            return (originalSize + blockSize - 1) / blockSize;
+            // Без (originalSize + blockSize - 1): при originalSize около Long.MAX_VALUE
+            // такое сложение переполнилось бы и дало отрицательное число блоков.
+            return originalSize / blockSize + (originalSize % blockSize == 0 ? 0L : 1L);
         }
     }
 

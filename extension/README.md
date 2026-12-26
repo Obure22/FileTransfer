@@ -30,7 +30,9 @@ Popup минимальный: только поле «Токен из профи
 
 ## Авторизация
 
-Токен выдаёт `GET /api/extension/token` (доступен только по cookie авторизованного пользователя). Это JWT со scope `extension` и сроком 1 год; он принимается только в заголовке `Authorization` как Bearer-токен и только на `/api/downloads` и `/api/extension/verify` (см. `JwtAuthFilter`). Popup проверяет токен через `GET /api/extension/verify` — cookie сайта не влияет на результат проверки.
+Токен выдаёт `GET /api/extension/token` (доступен только по cookie авторизованного пользователя). Это JWT со scope `extension` и сроком 1 год; он принимается только в заголовке `Authorization` как Bearer-токен и только на `/api/downloads` и `/api/extension/verify` (см. `JwtAuthFilter`). Сервер не принимает токен расширения в cookie вместо токена сайта. Popup проверяет токен через `GET /api/extension/verify` — cookie сайта не влияет на результат проверки.
+
+Токен хранится в `chrome.storage.local`, доступ к которому ограничен доверенными контекстами расширения (`setAccessLevel("TRUSTED_CONTEXTS")`): content-скрипты на произвольных страницах не могут его прочитать. Service worker принимает сообщения только от своего расширения и отправляет на сервер только `http(s)`-ссылки.
 
 ## Пересборка архива для профиля
 

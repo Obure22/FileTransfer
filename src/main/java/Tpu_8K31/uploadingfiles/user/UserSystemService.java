@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -14,6 +15,9 @@ public class UserSystemService implements UserService {
     private static final Pattern EMAIL_PATTERN =
             Pattern.compile("^[\\w.+-]+@[\\w-]+\\.[\\w.]+$");
     private static final int MIN_PASSWORD_LENGTH = 8;
+    // BCrypt использует только первые 72 байта пароля
+    private static final int MAX_PASSWORD_BYTES = 72;
+    private static final int MAX_EMAIL_LENGTH = 254;
 
     private final PasswordEncoder passwordEncoder;
     private final UserRepository userRepository;
@@ -53,11 +57,14 @@ public class UserSystemService implements UserService {
         if (!username.matches("^[\\w.-]+$")) {
             throw new UserCreationException("Логин может содержать только буквы, цифры, точку, дефис и подчёркивание");
         }
-        if (email == null || !EMAIL_PATTERN.matcher(email).matches()) {
+        if (email == null || email.length() > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
             throw new UserCreationException("Некорректный адрес почты");
         }
         if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
             throw new UserCreationException("Пароль должен быть не короче " + MIN_PASSWORD_LENGTH + " символов");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new UserCreationException("Пароль не должен превышать " + MAX_PASSWORD_BYTES + " байт");
         }
     }
 }

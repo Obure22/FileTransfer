@@ -9,6 +9,32 @@ const TIME_LENGTH_MINUTES = 60;
 // Сколько действует выбор кнопки (мс), пока расширение перехватывает загрузки с вкладки
 const CAPTURE_TTL_MS = 10 * 60 * 1000;
 const CAPTURE_KEY = "ftCapture";
+const MAX_URL_LENGTH = 2048;
+
+// Долгоживущий токен не должен быть доступен content-скриптам на произвольных
+// страницах: хранилище расширения открыто только доверенным контекстам (popup,
+// service worker). В старых браузерах вызова setAccessLevel нет — пропускаем.
+try {
+    if (chrome.storage?.local?.setAccessLevel) {
+        chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
+    }
+} catch {
+    /* хранилище недоступно */
+}
+
+// Пропускаем только абсолютные http(s)-ссылки разумной длины
+function normalizeHttpUrl(raw) {
+    if (typeof raw !== "string") return null;
+    const value = raw.trim();
+    if (!value || value.length > MAX_URL_LENGTH) return null;
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+        return url.href;
+    } catch {
+        return null;
+    }
+}
 
 async function loadToken() {
     const stored = await chrome.storage.local.get({ token: "" });
@@ -16,6 +42,10 @@ async function loadToken() {
 }
 
 async function submitDownload(url) {
+    const safeUrl = normalizeHttpUrl(url);
+    if (!safeUrl) {
+        return { ok: false, error: "Некорректная ссылка." };
+    }
     const token = await loadToken();
     if (!token) {
         return { ok: false, error: "Токен не задан — вставьте его в расширении." };
@@ -27,7 +57,7 @@ async function submitDownload(url) {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${token}`,
             },
-            body: JSON.stringify({ url, timeLength: TIME_LENGTH_MINUTES }),
+            body: JSON.stringify({ url: safeUrl, timeLength: TIME_LENGTH_MINUTES }),
         });
         const text = await response.text();
         if (!response.ok) {
@@ -67,6 +97,8 @@ async function clearCapture() {
 
 // Обработчик сообщений от content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // Принимаем сообщения только от самого расширения
+    if (!sender || sender.id !== chrome.runtime.id) return false;
     if (!message || typeof message.type !== "string") return false;
 
     if (message.type === "ft:arm-capture") {

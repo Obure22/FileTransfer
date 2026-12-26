@@ -4,6 +4,7 @@ import Tpu_8K31.uploadingfiles.downloads.DownloadException;
 import Tpu_8K31.uploadingfiles.downloads.DownloaderUnavailableException;
 import Tpu_8K31.uploadingfiles.files.FileUploadException;
 import Tpu_8K31.uploadingfiles.security.LoginException;
+import Tpu_8K31.uploadingfiles.storage.StorageFileNotFoundException;
 import Tpu_8K31.uploadingfiles.subscription.SubscriptionException;
 import Tpu_8K31.uploadingfiles.user.UserCreationException;
 import Tpu_8K31.uploadingfiles.vault.VaultException;
@@ -44,6 +45,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(VaultException.class)
     public ResponseEntity<String> handleVaultException(VaultException e){
         return ResponseEntity.badRequest().body(e.getMessage());
+    }
+    @ExceptionHandler(StorageFileNotFoundException.class)
+    public ResponseEntity<String> handleStorageFileNotFoundException(StorageFileNotFoundException e){
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Файл не найден");
     }
     @ExceptionHandler(SubscriptionException.class)
     public ResponseEntity<String> handleSubscriptionException(SubscriptionException e){

@@ -1,6 +1,7 @@
 package Tpu_8K31.uploadingfiles.security;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -11,9 +12,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class AuthController {
     private final AuthService authService;
+    private final boolean cookieSecure;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService,
+                          @Value("${security.cookie.secure:false}") boolean cookieSecure) {
         this.authService = authService;
+        this.cookieSecure = cookieSecure;
     }
 
     @PostMapping("/login")
@@ -29,7 +33,7 @@ public class AuthController {
     public ResponseEntity<?> logout() {
         ResponseCookie clearCookie = ResponseCookie.from("token", "")
                 .httpOnly(true)
-                .secure(false)        // ПОМЕНЯТЬ ПРИ ДЕПЛОЕ НА HTTPS
+                .secure(cookieSecure) // true при работе по HTTPS (COOKIE_SECURE=true)
                 .path("/")
                 .maxAge(0)
                 .sameSite("Strict")
