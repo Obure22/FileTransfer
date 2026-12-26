@@ -1,6 +1,7 @@
 package Tpu_8K31.uploadingfiles.files;
 
 import Tpu_8K31.uploadingfiles.storage.StorageService;
+import Tpu_8K31.uploadingfiles.storage.StoredFileInfo;
 import Tpu_8K31.uploadingfiles.subscription.DownloadDecision;
 import Tpu_8K31.uploadingfiles.subscription.SubscriptionService;
 import Tpu_8K31.uploadingfiles.subscription.ThrottledResource;
@@ -87,11 +88,14 @@ public class FileUploadSystemService implements FileUploadService {
         // в построении пути (защита от path traversal), оно лежит в БД
         String uniqueName = UUID.randomUUID().toString();
 
-        // Сохраняем файл на диск
-        storageService.store(file, uniqueName);
+        // Сохраняем файл на диск в собственном сжатом формате FTC1
+        StoredFileInfo stored = storageService.store(file, uniqueName);
 
-        // Сохраняем запись в базу
-        FileEntity entity = new FileEntity(file.getOriginalFilename(),uniqueName, null, file.getSize(),timeLength);
+        // Сохраняем запись в базу: size — исходный размер файла (для лимитов и трафика),
+        // storedSize — сколько байт файл реально занимает на диске после сжатия
+        FileEntity entity = new FileEntity(file.getOriginalFilename(), uniqueName, null,
+                stored.originalSize(), timeLength);
+        entity.setStoredSize(stored.storedSize());
         entity.setDeleteAt(entity.getUploadTime().plusMinutes(timeLength)); // в минутах
         entity.setOwner(user);
         entity.setDownloadCount(0L);

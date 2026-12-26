@@ -8,7 +8,14 @@ import java.util.stream.Stream;
 
 public interface StorageService {
 	void init();
-	void store(MultipartFile file, String uniqueName);
+
+	// Сохраняет файл в хранилище в собственном сжатом формате FTC1.
+	StoredFileInfo store(MultipartFile file, String uniqueName);
+
+	// Сжимает уже лежащий в хранилище сырой файл (например, скачанный сервисом downloader)
+	// на месте. Идемпотентно: уже сжатый файл не сжимается повторно.
+	StoredFileInfo compressStored(String uniqueName);
+
 	Stream<Path> loadAll();
 	Path load(String filename);
 	Resource loadAsResource(String filename);

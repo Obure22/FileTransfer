@@ -9,6 +9,7 @@ public class DTOMapper {
                 fileEntity.getId(),
                 fileEntity.getFilename(),
                 fileEntity.getSize(),
+                fileEntity.getStoredSize(),
                 fileEntity.getDeleteAt(),
                 fileEntity.hasPassword(),
                 fileEntity.getMaxDownloads(),

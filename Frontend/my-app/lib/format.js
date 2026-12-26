@@ -6,6 +6,17 @@ export function formatSize(bytes) {
     return bytes + " Б";
 }
 
+// Насколько собственное сжатие FTC1 уменьшило файл на диске, в процентах.
+// null — данных о сжатии нет (старый файл) или сжатие ничего не дало.
+export function compressionPercent(originalSize, storedSize) {
+    if (storedSize == null || originalSize == null) return null;
+    const original = Number(originalSize);
+    const stored = Number(storedSize);
+    if (!Number.isFinite(original) || !Number.isFinite(stored)) return null;
+    if (original <= 0 || stored >= original) return null;
+    return Math.max(1, Math.round((1 - stored / original) * 100));
+}
+
 // Сервер хранит даты в UTC и отдаёт LocalDateTime без зоны (например, 2026-12-14T12:49:23.123).
 // Добавляем Z, чтобы браузер перевёл время в локальный часовой пояс пользователя.
 export function parseServerDate(iso) {

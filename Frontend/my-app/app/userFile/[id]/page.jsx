@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
-import { formatDate, formatSize } from "@/lib/format";
+import { compressionPercent, formatDate, formatSize } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
 import ProtectionModal from "./ProtectionModal.jsx";
@@ -126,6 +126,7 @@ export default function FilePage() {
     if (!file) return <main><p className="empty-state">Загрузка…</p></main>;
 
     const limitReached = file.maxDownloads != null && file.downloadCount >= file.maxDownloads;
+    const savedPercent = compressionPercent(file.size, file.storedSize);
     const shareHints = [];
     if (file.hasPassword) {
         shareHints.push("Файл защищён паролем — получателю нужно будет его ввести");
@@ -145,6 +146,14 @@ export default function FilePage() {
                 <div className="profile-row">
                     <dt>Размер</dt>
                     <dd>{formatSize(file.size)}</dd>
+                </div>
+                <div className="profile-row">
+                    <dt>На диске</dt>
+                    <dd>
+                        {savedPercent != null
+                            ? `${formatSize(file.storedSize)} (сжато на ${savedPercent}%)`
+                            : "без сжатия"}
+                    </dd>
                 </div>
                 <div className="profile-row">
                     <dt>Удалится</dt>

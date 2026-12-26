@@ -2,6 +2,7 @@ package Tpu_8K31.uploadingfiles.downloads;
 
 import Tpu_8K31.uploadingfiles.files.FileEntity;
 import Tpu_8K31.uploadingfiles.files.FileRepository;
+import Tpu_8K31.uploadingfiles.storage.StorageCompressionScheduler;
 import Tpu_8K31.uploadingfiles.storage.StorageService;
 import Tpu_8K31.uploadingfiles.subscription.SubscriptionException;
 import Tpu_8K31.uploadingfiles.subscription.SubscriptionService;
@@ -53,6 +54,7 @@ public class DownloadService {
     private final StorageService storageService;
     private final DownloaderClient downloaderClient;
     private final SubscriptionService subscriptionService;
+    private final StorageCompressionScheduler compressionScheduler;
 
     // При нескольких репликах фоновые задачи запускаются только на реплике-шедулере
     @Value("${app.scheduling.enabled:true}")
@@ -64,7 +66,8 @@ public class DownloadService {
             FileRepository fileRepository,
             StorageService storageService,
             DownloaderClient downloaderClient,
-            SubscriptionService subscriptionService
+            SubscriptionService subscriptionService,
+            StorageCompressionScheduler compressionScheduler
     ) {
         this.taskRepository = taskRepository;
         this.userRepository = userRepository;
@@ -72,6 +75,7 @@ public class DownloadService {
         this.storageService = storageService;
         this.downloaderClient = downloaderClient;
         this.subscriptionService = subscriptionService;
+        this.compressionScheduler = compressionScheduler;
     }
 
     // Создаёт задачу и передаёт её в downloader. Транзакция не оборачивает вызов
@@ -224,6 +228,10 @@ public class DownloadService {
                 file.setOwner(task.getOwner());
                 file.setDeleteAt(now.plusMinutes(task.getTimeLength()));
                 file = fileRepository.save(file);
+
+                // downloader кладёт файл в хранилище сырым; сжимаем его в FTC1 в фоне
+                // после коммита транзакции, чтобы не задерживать ответ на callback.
+                compressionScheduler.scheduleAfterCommit(file.getId(), task.getOwner().getId(), uniqueName);
 
                 task.setStatus(DownloadTaskStatus.DONE);
                 task.setFileId(file.getId());

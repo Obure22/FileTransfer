@@ -38,6 +38,11 @@ public class FileEntity {
     @Column(name = "download_count")
     private Long downloadCount = 0L;
 
+    // Сколько байт файл реально занимает на диске после собственного сжатия FTC1
+    // (size остаётся исходным размером файла). null — старые файлы без данных о сжатии.
+    @Column(name = "stored_size")
+    private Long storedSize;
+
     // Каждый файл имеет владельца
     @JsonBackReference
     @ManyToOne(fetch = FetchType.LAZY)

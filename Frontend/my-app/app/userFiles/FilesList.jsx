@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { formatDate, formatSize } from "@/lib/format";
+import { compressionPercent, formatDate, formatSize } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
 
@@ -175,6 +175,8 @@ export default function FilesList({ files, onRefresh }) {
                                     </h3>
                                     <p className="file-meta">
                                         {formatSize(file.size)} · удалится {formatDate(file.deleteAt)}
+                                        {compressionPercent(file.size, file.storedSize) != null
+                                            && ` · сжато на ${compressionPercent(file.size, file.storedSize)}%`}
                                     </p>
                                     {(file.hasPassword || file.maxDownloads != null || file.downloadCount > 0) && (
                                         <p className="file-badges">

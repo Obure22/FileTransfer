@@ -24,4 +24,12 @@ public interface FileRepository extends JpaRepository<FileEntity, Long> {
             "where f.id = :id and f.owner.id = :ownerId " +
             "and (f.maxDownloads is null or coalesce(f.downloadCount, 0) < f.maxDownloads)")
     int incrementDownloadCountIfAllowed(@Param("id") Long id, @Param("ownerId") Long ownerId);
+
+    // Записывает размер файла на диске после фонового сжатия FTC1.
+    // ownerId — колонка распределения Citus: запрос уходит на один шард.
+    @Modifying(flushAutomatically = true)
+    @Query("update FileEntity f set f.storedSize = :storedSize " +
+            "where f.id = :id and f.owner.id = :ownerId")
+    int updateStoredSize(@Param("id") Long id, @Param("ownerId") Long ownerId,
+                         @Param("storedSize") Long storedSize);
 }
