@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>FileTransfer</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header class="popup-header">
+    <div class="brand">FileTransfer<span class="brand-dot">.</span></div>
+    <div class="brand-sub">скачивание через сервис</div>
+</header>
+
+<main class="popup-main">
+    <div id="status" class="status" role="status"></div>
+
+    <label class="field">
+        <span class="field-label">Токен из профиля</span>
+        <input id="token" type="password" autocomplete="off" placeholder="Вставьте токен из раздела «Расширение для браузера»">
+    </label>
+
+    <button id="save" class="btn-secondary" type="button">Сохранить</button>
+
+    <button id="pick" class="btn-primary" type="button">Выбрать кнопку скачивания</button>
+    <p class="hint">
+        Откроется текущая страница: нажмите на кнопку, которой обычно скачиваете файл.
+        Дальше загрузка с неё уйдёт в FileTransfer и появится в «Моих файлах».
+    </p>
+
+    <section id="tasks" class="tasks" hidden>
+        <div class="card-title">Загрузки</div>
+        <ul id="taskList" class="task-list"></ul>
+    </section>
+
+    <details class="advanced">
+        <summary>Настройки подключения</summary>
+        <label class="field">
+            <span class="field-label">Адрес API</span>
+            <input id="serverUrl" type="url" placeholder="http://localhost:8080">
+        </label>
+        <label class="field">
+            <span class="field-label">Адрес сайта</span>
+            <input id="siteUrl" type="url" placeholder="http://localhost:3000">
+        </label>
+        <label class="field">
+            <span class="field-label">Срок хранения файла, минут</span>
+            <input id="timeLength" type="number" min="1" step="1" value="60">
+        </label>
+        <button id="saveSettings" class="btn-secondary" type="button">Сохранить настройки</button>
+    </details>
+
+    <a id="openFiles" class="link" href="#" target="_blank" rel="noreferrer">Открыть мои файлы →</a>
+</main>
+
+<script src="popup.js"></script>
+</body>
+</html>

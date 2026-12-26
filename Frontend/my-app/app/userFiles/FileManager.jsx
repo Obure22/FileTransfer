@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import FilesList from "./FilesList.jsx";
 import FormUpload from "./FormUpload.jsx";
-import DownloadByLink from "./DownloadByLink.jsx";
 import { apiFetch } from "@/lib/api";
 
 export default function FileManager() {
@@ -45,19 +44,24 @@ export default function FileManager() {
         fetchSubscription();
     }, [fetchFiles, fetchSubscription]);
 
+    // Файлы, скачанные расширением в фоне, подхватываются при возврате на вкладку
+    useEffect(() => {
+        const onFocus = () => refreshAll();
+        window.addEventListener("focus", onFocus);
+        return () => window.removeEventListener("focus", onFocus);
+    }, [refreshAll]);
+
     return (
         <div className="files-manager">
             <div className="page-head">
                 <h1>Мои файлы</h1>
                 <p className="page-subtitle">
-                    Загрузите файл, скачайте его по ссылке в фоне или поделитесь публичной ссылкой на готовый файл.
+                    Загрузите файл и поделитесь публичной ссылкой на него. Скачивать файлы с других сайтов
+                    можно через расширение для браузера — оно устанавливается в профиле.
                 </p>
             </div>
 
-            <div className="panels-grid">
-                <FormUpload fetchWhenUploaded={refreshAll} subscription={subscription} />
-                <DownloadByLink onDownloaded={refreshAll} />
-            </div>
+            <FormUpload fetchWhenUploaded={refreshAll} subscription={subscription} />
 
             <section className="files-section">
                 <div className="section-head">

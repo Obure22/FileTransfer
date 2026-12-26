@@ -49,7 +49,12 @@ public class WebSecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOrigins(List.of("http://localhost:3000"));
+        // Сайт и браузерное расширение (Chrome/Edge и Firefox)
+        configuration.setAllowedOriginPatterns(List.of(
+                "http://localhost:3000",
+                "chrome-extension://*",
+                "moz-extension://*"
+        ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setExposedHeaders(List.of("Content-Disposition", "X-Download-Throttled"));

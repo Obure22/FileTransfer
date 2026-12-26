@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "FileTransfer — скачивание через сервис",
+  "short_name": "FileTransfer",
+  "version": "1.0.0",
+  "description": "Выберите кнопку скачивания на сайте — файл скачает сервер FileTransfer и добавит его в ваши файлы.",
+  "minimum_chrome_version": "102",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "FileTransfer",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

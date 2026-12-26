@@ -161,7 +161,7 @@ export default function FilesList({ files, onRefresh }) {
             )}
 
             {files.length === 0 ? (
-                <p className="empty-state">Файлов пока нет — загрузите первый или скачайте файл по ссылке.</p>
+                <p className="empty-state">Файлов пока нет — загрузите первый файл или скачайте его через расширение для браузера.</p>
             ) : filtered.length === 0 ? (
                 <p className="empty-state">Ничего не найдено по запросу «{query.trim()}».</p>
             ) : (

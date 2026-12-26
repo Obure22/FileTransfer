@@ -61,6 +61,32 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             }
 
         }
+
+        // Браузерное расширение авторизуется долгоживущим Bearer-токеном
+        // (выдаётся в профиле) и может обращаться только к API задач скачивания.
+        if (SecurityContextHolder.getContext().getAuthentication() == null) {
+            String authHeader = request.getHeader("Authorization");
+            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                String bearer = authHeader.substring(7).trim();
+                String uri = request.getRequestURI();
+                boolean downloadsApi = uri != null
+                        && (uri.equals("/api/downloads") || uri.startsWith("/api/downloads/"));
+                if (!bearer.isEmpty() && downloadsApi) {
+                    try {
+                        String username = jwtUtil.extractExtensionUsername(bearer);
+                        UsernamePasswordAuthenticationToken auth =
+                                new UsernamePasswordAuthenticationToken(
+                                        username,
+                                        null,
+                                        Collections.emptyList()
+                                );
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    } catch (Exception e) {
+                        log.warn("Ошибка валидации токена расширения: {}", e.getMessage());
+                    }
+                }
+            }
+        }
         filterChain.doFilter(request, response);
     }
 }

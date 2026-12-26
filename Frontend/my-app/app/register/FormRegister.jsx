@@ -48,7 +48,7 @@ export default function FormRegister() {
         <form className="auth-form" onSubmit={handleRegister} noValidate>
             <div>
                 <h1>Регистрация</h1>
-                <p className="form-hint">Создайте аккаунт, чтобы загружать файлы и скачивать их по ссылке.</p>
+                <p className="form-hint">Создайте аккаунт, чтобы загружать файлы, делиться ссылками и скачивать файлы с сайтов через расширение.</p>
             </div>
 
             <div className="field">
