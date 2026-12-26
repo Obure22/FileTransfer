@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import FilesList from "./FilesList.jsx";
 import FormUpload from "./FormUpload.jsx";
+import ActiveDownloads from "./ActiveDownloads.jsx";
 import { apiFetch } from "@/lib/api";
 
 export default function FileManager() {
@@ -62,6 +63,8 @@ export default function FileManager() {
             </div>
 
             <FormUpload fetchWhenUploaded={refreshAll} subscription={subscription} />
+
+            <ActiveDownloads onFilesChanged={fetchFiles} />
 
             <section className="files-section">
                 <div className="section-head">

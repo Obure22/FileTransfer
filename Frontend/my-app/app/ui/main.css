@@ -1912,3 +1912,105 @@ code {
         flex-basis: 100%;
     }
 }
+
+/* ---------- Активные загрузки на странице «Мои файлы» ---------- */
+
+.downloads-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.downloads-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.download-task {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.download-task-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.download-task-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.download-task-name {
+    color: var(--text);
+    font-size: 0.92rem;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.download-task-host {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.download-task-meta {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+
+.download-task-status {
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.download-task .btn-sm {
+    flex: 0 0 auto;
+}
+
+.download-progress {
+    height: 6px;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+}
+
+.download-task-done .progress-bar {
+    background: var(--accent);
+}
+
+.download-task-error {
+    border-color: rgba(155, 47, 39, 0.35);
+    background: var(--danger-soft);
+}
+
+.download-task-error .download-task-status {
+    color: var(--danger);
+}
+
+@media (max-width: 640px) {
+    .download-task {
+        padding: 12px 14px;
+    }
+}
