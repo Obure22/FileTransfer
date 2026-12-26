@@ -1,55 +1,33 @@
 // Service worker расширения FileTransfer.
 // Принимает выбранную на странице кнопку, перехватывает запущенную ею загрузку
 // (chrome.downloads.onCreated), отменяет её в браузере и отправляет URL на скачивание в FileTransfer.
+// Токен из профиля хранится в chrome.storage.local; адрес API и срок хранения фиксированы.
 
-const DEFAULTS = {
-    serverUrl: "http://localhost:8080",
-    siteUrl: "http://localhost:3000",
-    token: "",
-    timeLength: 60,
-};
+const SERVER_URL = "http://localhost:8080";
+const TIME_LENGTH_MINUTES = 60;
 
 // Сколько действует выбор кнопки (мс), пока расширение перехватывает загрузки с вкладки
 const CAPTURE_TTL_MS = 10 * 60 * 1000;
 const CAPTURE_KEY = "ftCapture";
 
-function normalizeUrl(value, fallback) {
-    const raw = String(value || "").trim();
-    if (!raw) return fallback;
-    const withScheme = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
-    try {
-        const parsed = new URL(withScheme);
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return fallback;
-        return withScheme.replace(/\/+$/, "");
-    } catch {
-        return fallback;
-    }
-}
-
-async function loadSettings() {
-    const stored = await chrome.storage.local.get(DEFAULTS);
-    const timeLength = Number(stored.timeLength);
-    return {
-        serverUrl: normalizeUrl(stored.serverUrl, DEFAULTS.serverUrl),
-        siteUrl: normalizeUrl(stored.siteUrl, DEFAULTS.siteUrl),
-        token: String(stored.token || "").trim(),
-        timeLength: Number.isFinite(timeLength) && timeLength >= 1 ? Math.floor(timeLength) : DEFAULTS.timeLength,
-    };
+async function loadToken() {
+    const stored = await chrome.storage.local.get({ token: "" });
+    return String(stored.token || "").trim();
 }
 
 async function submitDownload(url) {
-    const settings = await loadSettings();
-    if (!settings.token) {
-        return { ok: false, error: "Токен не задан — откройте расширение и вставьте токен из профиля FileTransfer." };
+    const token = await loadToken();
+    if (!token) {
+        return { ok: false, error: "Токен не задан — вставьте его в расширении." };
     }
     try {
-        const response = await fetch(`${settings.serverUrl}/api/downloads`, {
+        const response = await fetch(`${SERVER_URL}/api/downloads`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                "Authorization": `Bearer ${settings.token}`,
+                "Authorization": `Bearer ${token}`,
             },
-            body: JSON.stringify({ url, timeLength: settings.timeLength }),
+            body: JSON.stringify({ url, timeLength: TIME_LENGTH_MINUTES }),
         });
         const text = await response.text();
         if (!response.ok) {
@@ -66,7 +44,7 @@ async function submitDownload(url) {
         }
         return { ok: true, task };
     } catch {
-        return { ok: false, error: "Сервер FileTransfer недоступен — проверьте адрес API в настройках расширения." };
+        return { ok: false, error: "Сервер FileTransfer недоступен." };
     }
 }
 
@@ -87,7 +65,7 @@ async function clearCapture() {
     }
 }
 
-// Обработчик сообщений от popup и content script
+// Обработчик сообщений от content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message.type !== "string") return false;
 

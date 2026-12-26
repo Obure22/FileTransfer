@@ -34,8 +34,39 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        String token = null;
+        String uri = request.getRequestURI();
+        String authHeader = request.getHeader("Authorization");
+        boolean bearerPresent = authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7);
+        boolean extensionApi = uri != null && (
+                uri.equals("/api/downloads")
+                        || uri.startsWith("/api/downloads/")
+                        || uri.equals("/api/extension/verify")
+        );
 
+        // API браузерного расширения авторизуется только долгоживущим Bearer-токеном
+        // (выдаётся в профиле). Cookie-сессия сайта не должна подменять проверку токена
+        // расширения и не должна давать доступ при недействительном токене.
+        if (bearerPresent && extensionApi) {
+            String bearer = authHeader.substring(7).trim();
+            if (!bearer.isEmpty()) {
+                try {
+                    String username = jwtUtil.extractExtensionUsername(bearer);
+                    UsernamePasswordAuthenticationToken auth =
+                            new UsernamePasswordAuthenticationToken(
+                                    username,
+                                    null,
+                                    Collections.emptyList()
+                            );
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                } catch (Exception e) {
+                    log.warn("Ошибка валидации токена расширения: {}", e.getMessage());
+                }
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String token = null;
         if (request.getCookies() != null) {
             for (Cookie cookie : request.getCookies()) {
                 if ("token".equals(cookie.getName())) {
@@ -60,32 +91,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 log.warn("Ошибка валидации токена: {}", e.getMessage());
             }
 
-        }
-
-        // Браузерное расширение авторизуется долгоживущим Bearer-токеном
-        // (выдаётся в профиле) и может обращаться только к API задач скачивания.
-        if (SecurityContextHolder.getContext().getAuthentication() == null) {
-            String authHeader = request.getHeader("Authorization");
-            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
-                String bearer = authHeader.substring(7).trim();
-                String uri = request.getRequestURI();
-                boolean downloadsApi = uri != null
-                        && (uri.equals("/api/downloads") || uri.startsWith("/api/downloads/"));
-                if (!bearer.isEmpty() && downloadsApi) {
-                    try {
-                        String username = jwtUtil.extractExtensionUsername(bearer);
-                        UsernamePasswordAuthenticationToken auth =
-                                new UsernamePasswordAuthenticationToken(
-                                        username,
-                                        null,
-                                        Collections.emptyList()
-                                );
-                        SecurityContextHolder.getContext().setAuthentication(auth);
-                    } catch (Exception e) {
-                        log.warn("Ошибка валидации токена расширения: {}", e.getMessage());
-                    }
-                }
-            }
         }
         filterChain.doFilter(request, response);
     }

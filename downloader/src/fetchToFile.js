@@ -41,6 +41,8 @@ const MIME_EXTENSIONS = {
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
     "application/epub+zip": ".epub",
     "application/x-iso9660-image": ".iso",
+    "application/octet-stream": ".bin",
+    "binary/octet-stream": ".bin",
 };
 
 export function formatLimit(bytes) {
@@ -84,43 +86,140 @@ export function sanitizeFilename(raw, contentType) {
     return name;
 }
 
-export function filenameFromResponse(url, headers) {
+// Типичные имена-«заглушки» в URL (эндпоинты скачивания), которые не являются именем файла.
+const GENERIC_FILENAME_STEMS = new Set([
+    "download", "downloads", "downloadfile", "download-file", "dl", "down",
+    "__down", "get", "getfile", "get-file", "fetch", "file", "files",
+    "attachment", "attach", "view", "open", "save", "stream", "redirect",
+    "link", "index", "default", "export",
+]);
+
+// Расширения серверных скриптов: это не расширение скачиваемого файла.
+const SCRIPT_EXTENSIONS = new Set([
+    "php", "php3", "php5", "phtml", "asp", "aspx", "jsp", "jspx",
+    "cgi", "pl", "py", "rb", "do", "action", "ashx", "axd", "svc",
+]);
+
+const QUERY_FILENAME_KEYS = [
+    "filename", "file_name", "name", "fn", "file", "download", "attachment",
+];
+
+function decodePercent(value) {
+    if (!/%[0-9a-fA-F]{2}/.test(value)) return value;
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
+function splitExtension(name) {
+    const dot = name.lastIndexOf(".");
+    if (dot > 0 && dot < name.length - 1) {
+        return { stem: name.slice(0, dot), ext: name.slice(dot + 1).toLowerCase() };
+    }
+    return { stem: name, ext: "" };
+}
+
+// Случайные и служебные имена: UUID, длинные хеши, числовые ID, токены CDN.
+function isGeneratedName(stem) {
+    const value = String(stem || "").trim();
+    if (!value) return true;
+    const firstDot = value.indexOf(".");
+    if (firstDot > 0 && isGeneratedName(value.slice(0, firstDot))) return true;
+    if (GENERIC_FILENAME_STEMS.has(value.toLowerCase())) return true;
+    if (/^\d+$/.test(value)) return true;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return true;
+    if (/^[0-9a-f]{16,}$/i.test(value)) return true;
+    if (value.length >= 24 && /^[A-Za-z0-9_-]+$/.test(value) && (value.match(/\d/g) || []).length >= 4) {
+        return true;
+    }
+    return false;
+}
+
+// Разбирает Content-Disposition, в том числе filename*=UTF-8''...
+function parseContentDisposition(disposition) {
+    if (typeof disposition !== "string" || !disposition) return null;
     let name = null;
-    const disposition = headers["content-disposition"];
-    if (typeof disposition === "string" && disposition) {
-        const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/i.exec(disposition);
-        if (star) {
-            const value = star[1].trim().replace(/^"|"$/g, "");
-            try {
-                name = decodeURIComponent(value);
-            } catch {
-                name = value;
-            }
-        }
-        if (!name) {
-            const quoted = /filename\s*=\s*"((?:\\.|[^"\\])*)"/i.exec(disposition);
-            const plain = quoted || /filename\s*=\s*([^;]+)/i.exec(disposition);
-            if (plain) {
-                name = plain[1].trim().replace(/^"|"$/g, "").replace(/\\(.)/g, "$1");
-            }
-        }
-        if (name && /%[0-9a-fA-F]{2}/.test(name)) {
-            try {
-                name = decodeURIComponent(name);
-            } catch {
-                /* оставляем как есть */
-            }
-        }
+    const star = /filename\*\s*=\s*([^;]+)/i.exec(disposition);
+    if (star) {
+        let value = star[1].trim().replace(/^"|"$/g, "");
+        const parts = /^[^']*'[^']*'(.*)$/.exec(value);
+        if (parts) value = parts[1];
+        name = decodePercent(value);
     }
     if (!name) {
-        let pathname = url.pathname || "";
-        try {
-            pathname = decodeURIComponent(pathname);
-        } catch {
-            /* оставляем как есть */
+        const quoted = /filename\s*=\s*="((?:\\.|[^"\\])*)"/i.exec(disposition);
+        const plain = quoted || /filename\s*=\s*([^;]+)/i.exec(disposition);
+        if (plain) {
+            name = plain[1].trim().replace(/^"|"$/g, "").replace(/\\(.)/g, "$1");
         }
-        const segment = pathname.split("/").filter(Boolean).pop();
-        if (segment) name = segment;
+    }
+    if (name) name = decodePercent(name);
+    return name && name.trim() ? name.trim() : null;
+}
+
+// Приводит значение из query-параметра, имени из заголовка или сегмента URL к имени файла.
+// Возвращает null для служебных и бессмысленных значений (download, __down, UUID, 12345).
+function meaningfulName(raw) {
+    if (typeof raw !== "string") return null;
+    let value = raw.trim().replace(/^["']|["']$/g, "");
+    if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return null;
+    value = decodePercent(value);
+    value = value.split(/[\\/]/).filter(Boolean).pop() || "";
+    value = value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    if (!value) return null;
+
+    const { stem, ext } = splitExtension(value);
+    if (ext && SCRIPT_EXTENSIONS.has(ext)) {
+        return isGeneratedName(stem) ? null : stem;
+    }
+    if (!ext) {
+        return isGeneratedName(value) ? null : value;
+    }
+    return isGeneratedName(stem) ? null : value;
+}
+
+function filenameFromQuery(url) {
+    const params = url.searchParams;
+    if (!params || !params.toString()) return null;
+
+    const disposition = params.get("response-content-disposition");
+    if (disposition) {
+        const fromDisposition = parseContentDisposition(disposition);
+        if (fromDisposition) return fromDisposition;
+    }
+
+    for (const [key, value] of params) {
+        if (!QUERY_FILENAME_KEYS.includes(key.toLowerCase())) continue;
+        const cleaned = meaningfulName(value);
+        if (cleaned) return cleaned;
+    }
+    return null;
+}
+
+// Понятное имя, если сервер не дал имени файла: домен вместо служебного сегмента URL.
+function hostFallbackName(url) {
+    const host = String(url.hostname || "")
+        .replace(/^www\./i, "")
+        .replace(/[^A-Za-z0-9.-]/g, "_")
+        .replace(/^[._-]+|[._-]+$/g, "");
+    return host || "download";
+}
+
+export function filenameFromResponse(url, headers) {
+    let name = parseContentDisposition(headers["content-disposition"]);
+    if (name) name = meaningfulName(name);
+    if (!name) name = filenameFromQuery(url);
+    if (!name) {
+        const segment = String(url.pathname || "").split("/").filter(Boolean).pop();
+        if (segment) name = meaningfulName(segment);
+    }
+    if (!name) {
+        const host = hostFallbackName(url);
+        const type = String(headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+        const ext = MIME_EXTENSIONS[type];
+        name = ext ? `${host}${ext}` : host;
     }
     return sanitizeFilename(name, headers["content-type"]);
 }

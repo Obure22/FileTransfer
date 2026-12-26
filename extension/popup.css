@@ -21,7 +21,7 @@
 }
 
 body {
-    width: 340px;
+    width: 320px;
     margin: 0;
     background: var(--bg);
     color: var(--text);
@@ -45,15 +45,6 @@ body {
 
 .brand-dot {
     color: var(--accent);
-}
-
-.brand-sub {
-    margin-top: 4px;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 9px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
 }
 
 .popup-main {
@@ -94,10 +85,6 @@ body {
 
 .status-ok .status-dot {
     background: var(--success);
-}
-
-.status-warn {
-    color: var(--muted);
 }
 
 .status-warn .status-dot {
@@ -181,122 +168,4 @@ button:disabled {
 .btn-secondary:hover:not(:disabled) {
     background: var(--sunken);
     border-color: var(--ink);
-}
-
-.hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.45;
-}
-
-.tasks {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 4px;
-    border-top: 1px solid var(--line);
-}
-
-.card-title {
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 9px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.task-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.task {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 7px 9px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--surface);
-}
-
-.task-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.task-title {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text);
-    font-size: 11.5px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.task-cancel {
-    flex: 0 0 auto;
-    width: auto;
-    padding: 2px 7px;
-    border-color: var(--line-strong);
-    background: transparent;
-    color: var(--muted);
-    font-size: 10px;
-    font-weight: 400;
-}
-
-.task-cancel:hover:not(:disabled) {
-    border-color: var(--danger);
-    color: var(--danger);
-}
-
-.task-status {
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-}
-
-.task-status-error {
-    color: var(--danger);
-}
-
-.advanced {
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-}
-
-.advanced summary {
-    margin-bottom: 8px;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-}
-
-.advanced[open] summary {
-    margin-bottom: 10px;
-}
-
-.advanced .field {
-    margin-bottom: 8px;
-}
-
-.link {
-    margin-top: 2px;
-    color: var(--accent);
-    font-size: 12px;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 2px;
 }
