@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { API_URL } from "@/lib/api";
-import { formatDate, formatSize } from "@/lib/format";
+import { useI18n } from "@/app/LanguageProvider";
 
 // Публичная страница скачивания по ссылке. Авторизация не нужна.
 // Если файл защищён паролем — сначала запрашиваем информацию о ссылке и показываем поле пароля.
 export default function SharePage() {
     const { token } = useParams();
+    const { t, formatDate, formatSize, localizeError } = useI18n();
     const [info, setInfo] = useState(null);
     const [loadingInfo, setLoadingInfo] = useState(true);
     const [error, setError] = useState("");
@@ -22,18 +23,18 @@ export default function SharePage() {
             const response = await fetch(`${API_URL}/api/share/${token}/info`);
             if (!response.ok) {
                 setInfo(null);
-                setError((await response.text()) || "Ссылка не найдена или срок её действия истёк");
+                setError(localizeError(await response.text()) || t("share.errorNotFound"));
                 return false;
             }
             setInfo(await response.json());
             return true;
         } catch {
-            setError("Сервер недоступен");
+            setError(t("common.serverUnavailable"));
             return false;
         } finally {
             setLoadingInfo(false);
         }
-    }, [token]);
+    }, [token, t, localizeError]);
 
     useEffect(() => {
         setLoadingInfo(true);
@@ -46,7 +47,7 @@ export default function SharePage() {
         e.preventDefault();
         if (loading || limitReached) return;
         if (info?.requiresPassword && password === "") {
-            setError("Введите пароль");
+            setError(t("share.errorEnterPassword"));
             return;
         }
         setError("");
@@ -59,7 +60,7 @@ export default function SharePage() {
                 body: JSON.stringify({ password: info?.requiresPassword ? password : "" }),
             });
             if (!response.ok) {
-                setError((await response.text()) || "Не удалось скачать файл");
+                setError(localizeError(await response.text()) || t("common.downloadFailed"));
                 return;
             }
             const throttled = response.headers.get("X-Download-Throttled") === "1";
@@ -81,14 +82,12 @@ export default function SharePage() {
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
-            setNotice(throttled
-                ? "Файл скачан. Скорость была ограничена: владелец файла исчерпал суточный лимит трафика."
-                : "Файл скачан");
+            setNotice(throttled ? t("share.noticeThrottled") : t("share.noticeDownloaded"));
             setPassword("");
             // Обновляем информацию: остаток скачиваний мог измениться
             await loadInfo();
         } catch {
-            setError("Сервер недоступен");
+            setError(t("common.serverUnavailable"));
         } finally {
             setLoading(false);
         }
@@ -97,7 +96,7 @@ export default function SharePage() {
     if (loadingInfo) {
         return (
             <main>
-                <p className="empty-state">Загрузка…</p>
+                <p className="empty-state">{t("common.loading")}</p>
             </main>
         );
     }
@@ -105,9 +104,9 @@ export default function SharePage() {
     if (!info) {
         return (
             <main>
-                <h1>Файл по ссылке</h1>
+                <h1>{t("share.heading")}</h1>
                 <p className="form-error" role="alert" style={{ marginTop: 16 }}>
-                    {error || "Ссылка не найдена или срок её действия истёк"}
+                    {error || t("share.errorNotFound")}
                 </p>
             </main>
         );
@@ -117,25 +116,25 @@ export default function SharePage() {
         <main>
             <div className="page-head">
                 <h1 className="file-title">{info.filename}</h1>
-                <p className="page-subtitle">Файл доступен для скачивания без входа в аккаунт, пока действует ссылка.</p>
+                <p className="page-subtitle">{t("share.subtitle")}</p>
             </div>
 
             <dl className="profile-list">
                 <div className="profile-row">
-                    <dt>Размер</dt>
+                    <dt>{t("share.size")}</dt>
                     <dd>{formatSize(info.size)}</dd>
                 </div>
                 <div className="profile-row">
-                    <dt>Ссылка действует до</dt>
+                    <dt>{t("share.expires")}</dt>
                     <dd>{formatDate(info.expiresAt)}</dd>
                 </div>
                 {info.maxDownloads != null && (
                     <div className="profile-row">
-                        <dt>Скачиваний</dt>
+                        <dt>{t("share.downloads")}</dt>
                         <dd>
                             {limitReached
-                                ? `Лимит исчерпан (${info.downloadCount} из ${info.maxDownloads})`
-                                : `Осталось ${info.remainingDownloads} из ${info.maxDownloads}`}
+                                ? t("share.limitReachedDetail", { count: info.downloadCount, max: info.maxDownloads })
+                                : t("share.remainingDetail", { remaining: info.remainingDownloads, max: info.maxDownloads })}
                         </dd>
                     </div>
                 )}
@@ -143,19 +142,19 @@ export default function SharePage() {
 
             {limitReached ? (
                 <p className="form-error" role="alert" style={{ marginTop: 20 }}>
-                    Лимит скачиваний файла исчерпан — скачать его по ссылке больше нельзя.
+                    {t("share.limitReachedError")}
                 </p>
             ) : (
                 <form className="share-download-form" onSubmit={handleDownload} noValidate>
                     {info.requiresPassword && (
                         <div className="field">
-                            <label htmlFor="share-password">Пароль</label>
+                            <label htmlFor="share-password">{t("share.passwordLabel")}</label>
                             <div className="password-row">
                                 <input
                                     id="share-password"
                                     type={showPassword ? "text" : "password"}
                                     autoComplete="off"
-                                    placeholder="Введите пароль, чтобы скачать файл"
+                                    placeholder={t("share.passwordPlaceholder")}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     disabled={loading}
@@ -166,7 +165,7 @@ export default function SharePage() {
                                     onClick={() => setShowPassword((value) => !value)}
                                     disabled={loading}
                                 >
-                                    {showPassword ? "Скрыть" : "Показать"}
+                                    {showPassword ? t("common.hide") : t("common.show")}
                                 </button>
                             </div>
                         </div>
@@ -175,7 +174,7 @@ export default function SharePage() {
                     {notice && <p className="form-success" role="status">{notice}</p>}
                     <div>
                         <button type="submit" disabled={loading}>
-                            {loading ? "Скачивание…" : "Скачать"}
+                            {loading ? t("share.downloading") : t("common.download")}
                         </button>
                     </div>
                 </form>

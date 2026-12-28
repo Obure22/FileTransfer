@@ -1,18 +1,15 @@
-import Link from "next/link";
-import FormLogin from "./FormLogin";
+import LoginContent from "./LoginContent";
+import { getServerLanguage } from "@/lib/i18n/server";
+import { translate } from "@/lib/i18n/core";
 
-export const metadata = {
-    title: 'Вход',
-    description: 'Это страница авторизации пользователя'
-};
+export async function generateMetadata() {
+    const language = await getServerLanguage();
+    return {
+        title: translate(language, "meta.loginTitle"),
+        description: translate(language, "meta.loginDescription"),
+    };
+}
 
 export default function LoginPage() {
-    return (
-        <main className="auth-main">
-            <FormLogin />
-            <p className="auth-switch">
-                Нет аккаунта? <Link href="/register">Зарегистрируйтесь</Link>
-            </p>
-        </main>
-    );
+    return <LoginContent />;
 }

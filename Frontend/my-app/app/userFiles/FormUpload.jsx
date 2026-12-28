@@ -2,11 +2,11 @@
 
 import { useRef, useState } from "react";
 import { API_URL } from "@/lib/api";
-import { formatTraffic } from "@/lib/format";
 import { useToast } from "@/app/Toast";
+import { useI18n } from "@/app/LanguageProvider";
 
 export default function FormUpload({ fetchWhenUploaded, subscription }) {
-
+    const { t, formatTraffic, localizeError } = useI18n();
     const [file, setFile] = useState(null);
     const [timeLength, setTimeLength] = useState("");
     const [password, setPassword] = useState("");
@@ -21,29 +21,35 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
         e?.preventDefault?.();
         if (uploading) return;
         if (!file) {
-            showToast("Выберите файл", "error");
+            showToast(t("upload.errorNoFile"), "error");
             return;
         }
         if (subscription && file.size > subscription.maxFileSizeBytes) {
-            showToast(`Файл больше лимита тарифа «${subscription.planName}» (до ${formatTraffic(subscription.maxFileSizeBytes)})`, "error");
+            showToast(t("upload.errorFileTooLarge", {
+                plan: subscription.planName,
+                size: formatTraffic(subscription.maxFileSizeBytes),
+            }), "error");
             return;
         }
         if (subscription && subscription.fileCount >= subscription.maxFiles) {
-            showToast(`Достигнут лимит количества файлов на тарифе «${subscription.planName}» (${subscription.maxFiles})`, "error");
+            showToast(t("upload.errorFileCount", {
+                plan: subscription.planName,
+                max: subscription.maxFiles,
+            }), "error");
             return;
         }
         if (!timeLength || Number(timeLength) <= 0) {
-            showToast("Укажите время жизни файла в минутах", "error");
+            showToast(t("upload.errorTimeRequired"), "error");
             return;
         }
         if (password.trim() !== "" && password.length < 4) {
-            showToast("Пароль должен быть не короче 4 символов", "error");
+            showToast(t("common.passwordShortError"), "error");
             return;
         }
         if (maxDownloads !== "") {
             const limit = Number(maxDownloads);
             if (!Number.isInteger(limit) || limit < 1) {
-                showToast("Лимит скачиваний должен быть целым числом больше нуля", "error");
+                showToast(t("common.limitInvalidError"), "error");
                 return;
             }
         }
@@ -79,18 +85,18 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
                 setMaxDownloads("");
                 setProgress(0);
                 if (fileInputRef.current) fileInputRef.current.value = "";
-                showToast("Файл загружен");
+                showToast(t("upload.toastUploaded"));
                 fetchWhenUploaded();
             } else {
                 setProgress(0);
-                showToast(xhr.responseText || "Ошибка загрузки", "error");
+                showToast(localizeError(xhr.responseText) || t("upload.toastFailed"), "error");
             }
         };
 
         xhr.onerror = () => {
             setUploading(false);
             setProgress(0);
-            showToast("Сервер недоступен", "error");
+            showToast(t("common.serverUnavailable"), "error");
         };
 
         setUploading(true);
@@ -101,22 +107,23 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
     return (
         <section className="panel">
             <div className="panel-head">
-                <h2>Загрузить файл</h2>
-                <p className="panel-hint">
-                    Файл удалится автоматически по истечении срока хранения. По желанию задайте пароль
-                    и лимит скачиваний по публичной ссылке — их можно изменить и позже на странице файла.
-                </p>
+                <h2>{t("upload.heading")}</h2>
+                <p className="panel-hint">{t("upload.hint")}</p>
                 {subscription && (
                     <p className="upload-limits">
-                        Тариф «{subscription.planName}»: файл до {formatTraffic(subscription.maxFileSizeBytes)},
-                        файлов {subscription.fileCount} из {subscription.maxFiles}.
+                        {t("upload.planInfo", {
+                            plan: subscription.planName,
+                            size: formatTraffic(subscription.maxFileSizeBytes),
+                            count: subscription.fileCount,
+                            max: subscription.maxFiles,
+                        })}
                     </p>
                 )}
             </div>
 
             <form className="upload-form" onSubmit={handleUpload} noValidate>
                 <div className="field">
-                    <label htmlFor="upload-file">Файл</label>
+                    <label htmlFor="upload-file">{t("upload.fileLabel")}</label>
                     <input
                         id="upload-file"
                         type="file"
@@ -128,13 +135,13 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
 
                 <div className="upload-form-row">
                     <div className="field upload-time-field">
-                        <label htmlFor="upload-time">Срок хранения, минут</label>
+                        <label htmlFor="upload-time">{t("upload.timeLabel")}</label>
                         <input
                             id="upload-time"
                             type="number"
                             min="1"
                             step="1"
-                            placeholder="Минуты хранения"
+                            placeholder={t("upload.timePlaceholder")}
                             value={timeLength}
                             onChange={(e) => setTimeLength(e.target.value)}
                             disabled={uploading}
@@ -142,19 +149,19 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
                     </div>
 
                     <button type="submit" className="upload-submit" disabled={uploading}>
-                        {uploading ? "Загрузка…" : "Загрузить"}
+                        {uploading ? t("upload.uploading") : t("upload.submit")}
                     </button>
                 </div>
 
                 <div className="upload-form-row upload-form-row-protect">
                     <div className="field upload-protect-password">
-                        <label htmlFor="upload-password">Пароль для скачивания по ссылке</label>
+                        <label htmlFor="upload-password">{t("common.linkPassword")}</label>
                         <div className="password-row">
                             <input
                                 id="upload-password"
                                 type={showPassword ? "text" : "password"}
                                 autoComplete="new-password"
-                                placeholder="Без пароля"
+                                placeholder={t("common.noPassword")}
                                 maxLength={128}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
@@ -166,19 +173,19 @@ export default function FormUpload({ fetchWhenUploaded, subscription }) {
                                 onClick={() => setShowPassword((value) => !value)}
                                 disabled={uploading}
                             >
-                                {showPassword ? "Скрыть" : "Показать"}
+                                {showPassword ? t("common.hide") : t("common.show")}
                             </button>
                         </div>
                     </div>
 
                     <div className="field upload-protect-limit">
-                        <label htmlFor="upload-limit">Лимит скачиваний по ссылке</label>
+                        <label htmlFor="upload-limit">{t("common.linkLimit")}</label>
                         <input
                             id="upload-limit"
                             type="number"
                             min="1"
                             step="1"
-                            placeholder="Без ограничений"
+                            placeholder={t("common.noLimit")}
                             value={maxDownloads}
                             onChange={(e) => setMaxDownloads(e.target.value)}
                             disabled={uploading}

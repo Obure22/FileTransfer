@@ -3,26 +3,28 @@
 import Link from "next/link";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { compressionPercent, formatDate, formatSize } from "@/lib/format";
+import { compressionPercent } from "@/lib/format";
 import { useToast } from "@/app/Toast";
 import Prompt from "@/app/Prompt";
+import { useI18n } from "@/app/LanguageProvider";
 
 const PAGE_SIZE = 5;
 
 // Подсказка к только что созданной публичной ссылке: пароль и остаток скачиваний
-function buildShareHint(file) {
+function buildShareHint(file, t) {
     const parts = [];
     if (file.hasPassword) {
-        parts.push("Файл защищён паролем — получателю нужно будет его ввести");
+        parts.push(t("files.sharedPasswordHint"));
     }
     if (file.maxDownloads != null) {
         const remaining = Math.max(0, file.maxDownloads - file.downloadCount);
-        parts.push(`Осталось скачиваний по ссылке: ${remaining} из ${file.maxDownloads}`);
+        parts.push(t("files.sharedDownloadsHint", { remaining, max: file.maxDownloads }));
     }
     return parts.join(" · ");
 }
 
 export default function FilesList({ files, onRefresh }) {
+    const { t, formatDate, formatSize, localizeError } = useI18n();
     const showToast = useToast();
     const [shareLink, setShareLink] = useState("");
     const [shareHint, setShareHint] = useState("");
@@ -49,18 +51,18 @@ export default function FilesList({ files, onRefresh }) {
     async function handleDelete(fileId) {
         const response = await apiFetch(`/api/files/${fileId}`, { method: "DELETE" });
         if (response.ok) {
-            showToast("Файл удалён");
+            showToast(t("common.deleted"));
             setShareLink("");
             setShareHint("");
             onRefresh();
         } else {
-            showToast(await response.text(), "error");
+            showToast(localizeError(await response.text()), "error");
         }
     }
 
     function handleRename(fileId, currentName) {
         setModal({
-            question: "Новое имя файла:",
+            question: t("common.renameQuestion"),
             initial: currentName,
             onOk: async (newName) => {
                 setModal(null);
@@ -70,10 +72,10 @@ export default function FilesList({ files, onRefresh }) {
                     { method: "PATCH" }
                 );
                 if (response.ok) {
-                    showToast("Файл переименован");
+                    showToast(t("common.renamed"));
                     onRefresh();
                 } else {
-                    showToast(await response.text(), "error");
+                    showToast(localizeError(await response.text()), "error");
                 }
             },
             onCancel: () => setModal(null),
@@ -82,7 +84,7 @@ export default function FilesList({ files, onRefresh }) {
 
     function handleShare(file) {
         setModal({
-            question: "Срок действия ссылки, в минутах:",
+            question: t("common.shareQuestion"),
             initial: "60",
             onOk: async (minutes) => {
                 setModal(null);
@@ -94,10 +96,10 @@ export default function FilesList({ files, onRefresh }) {
                 if (response.ok) {
                     const data = await response.json();
                     setShareLink(`${window.location.origin}/share/${data.token}`);
-                    setShareHint(buildShareHint(file));
-                    showToast("Ссылка создана");
+                    setShareHint(buildShareHint(file, t));
+                    showToast(t("common.linkCreated"));
                 } else {
-                    showToast(await response.text(), "error");
+                    showToast(localizeError(await response.text()), "error");
                 }
             },
             onCancel: () => setModal(null),
@@ -106,18 +108,18 @@ export default function FilesList({ files, onRefresh }) {
 
     function copyLink() {
         navigator.clipboard.writeText(shareLink)
-            .then(() => showToast("Ссылка скопирована"))
-            .catch(() => showToast("Не удалось скопировать ссылку", "error"));
+            .then(() => showToast(t("common.copiedLink")))
+            .catch(() => showToast(t("common.copyLinkFailed"), "error"));
     }
 
     async function handleDownload(fileId, fileName) {
         const response = await apiFetch(`/api/files/${fileId}`);
         if (!response.ok) {
-            showToast(await response.text(), "error");
+            showToast(localizeError(await response.text()), "error");
             return;
         }
         if (response.headers.get("X-Download-Throttled") === "1") {
-            showToast("Суточный лимит трафика исчерпан — скорость скачивания ограничена до 256 КБ/с");
+            showToast(t("files.downloadThrottled"));
         }
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
@@ -139,13 +141,15 @@ export default function FilesList({ files, onRefresh }) {
                     <input
                         type="search"
                         className="list-search"
-                        placeholder="Поиск по названию файла"
-                        aria-label="Поиск по названию файла"
+                        placeholder={t("files.searchPlaceholder")}
+                        aria-label={t("files.searchPlaceholder")}
                         value={query}
                         onChange={handleQueryChange}
                     />
                     {normalizedQuery && (
-                        <span className="list-toolbar-count">Найдено: {filtered.length}</span>
+                        <span className="list-toolbar-count">
+                            {t("files.foundCount", { count: filtered.length })}
+                        </span>
                     )}
                 </div>
             )}
@@ -154,64 +158,87 @@ export default function FilesList({ files, onRefresh }) {
                 <div className="share-block">
                     <div className="share-link">
                         <a href={shareLink}>{shareLink}</a>
-                        <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>Копировать</button>
+                        <button type="button" className="btn-secondary btn-sm" onClick={copyLink}>
+                            {t("common.copy")}
+                        </button>
                     </div>
                     {shareHint && <p className="share-hint">{shareHint}</p>}
                 </div>
             )}
 
             {files.length === 0 ? (
-                <p className="empty-state">Файлов пока нет — загрузите первый файл или скачайте его через расширение для браузера.</p>
+                <p className="empty-state">{t("files.empty")}</p>
             ) : filtered.length === 0 ? (
-                <p className="empty-state">Ничего не найдено по запросу «{query.trim()}».</p>
+                <p className="empty-state">{t("files.notFound", { query: query.trim() })}</p>
             ) : (
                 <>
                     <ul>
-                        {pageItems.map((file) => (
-                            <li key={file.id} className="file-item">
-                                <div className="file-info">
-                                    <h3 className="file-name">
-                                        <Link href={`/userFile/${file.id}`}>{file.filename}</Link>
-                                    </h3>
-                                    <p className="file-meta">
-                                        {formatSize(file.size)} · удалится {formatDate(file.deleteAt)}
-                                        {compressionPercent(file.size, file.storedSize) != null
-                                            && ` · сжато на ${compressionPercent(file.size, file.storedSize)}%`}
-                                    </p>
-                                    {(file.hasPassword || file.maxDownloads != null || file.downloadCount > 0) && (
-                                        <p className="file-badges">
-                                            {file.hasPassword && <span className="file-badge">Пароль</span>}
-                                            {file.maxDownloads != null ? (
-                                                <span className={`file-badge ${file.downloadCount >= file.maxDownloads ? "file-badge-warn" : ""}`}>
-                                                    Скачано {file.downloadCount} из {file.maxDownloads}
-                                                </span>
-                                            ) : (
-                                                <span className="file-badge">Скачано: {file.downloadCount}</span>
-                                            )}
+                        {pageItems.map((file) => {
+                            const savedPercent = compressionPercent(file.size, file.storedSize);
+                            return (
+                                <li key={file.id} className="file-item">
+                                    <div className="file-info">
+                                        <h3 className="file-name">
+                                            <Link href={`/userFile/${file.id}`}>{file.filename}</Link>
+                                        </h3>
+                                        <p className="file-meta">
+                                            {t("files.metaDeleted", {
+                                                size: formatSize(file.size),
+                                                date: formatDate(file.deleteAt),
+                                            })}
+                                            {savedPercent != null && t("files.metaCompressed", { percent: savedPercent })}
                                         </p>
-                                    )}
-                                </div>
-                                <div className="file-actions">
-                                    <button type="button" onClick={() => handleDownload(file.id, file.filename)}>Скачать</button>
-                                    <button type="button" className="btn-secondary" onClick={() => handleRename(file.id, file.filename)}>Изменить</button>
-                                    <button type="button" className="btn-secondary" onClick={() => handleShare(file)}>Поделиться</button>
-                                    <button type="button" className="btn-danger" onClick={() => handleDelete(file.id)}>Удалить</button>
-                                </div>
-                            </li>
-                        ))}
+                                        {(file.hasPassword || file.maxDownloads != null || file.downloadCount > 0) && (
+                                            <p className="file-badges">
+                                                {file.hasPassword && <span className="file-badge">{t("files.badgePassword")}</span>}
+                                                {file.maxDownloads != null ? (
+                                                    <span className={`file-badge ${file.downloadCount >= file.maxDownloads ? "file-badge-warn" : ""}`}>
+                                                        {t("files.badgeDownloadedOf", { count: file.downloadCount, max: file.maxDownloads })}
+                                                    </span>
+                                                ) : (
+                                                    <span className="file-badge">
+                                                        {t("files.badgeDownloaded", { count: file.downloadCount })}
+                                                    </span>
+                                                )}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="file-actions">
+                                        <button type="button" onClick={() => handleDownload(file.id, file.filename)}>
+                                            {t("common.download")}
+                                        </button>
+                                        <button type="button" className="btn-secondary" onClick={() => handleRename(file.id, file.filename)}>
+                                            {t("files.listRename")}
+                                        </button>
+                                        <button type="button" className="btn-secondary" onClick={() => handleShare(file)}>
+                                            {t("common.share")}
+                                        </button>
+                                        <button type="button" className="btn-danger" onClick={() => handleDelete(file.id)}>
+                                            {t("common.delete")}
+                                        </button>
+                                    </div>
+                                </li>
+                            );
+                        })}
                     </ul>
                     {filtered.length > PAGE_SIZE && (
-                        <nav className="pagination" aria-label="Постраничная навигация">
+                        <nav className="pagination" aria-label={t("files.paginationAria")}>
                             <button
                                 type="button"
                                 className="btn-secondary btn-sm"
                                 onClick={() => setPage(currentPage - 1)}
                                 disabled={currentPage <= 1}
                             >
-                                ← Назад
+                                {t("files.prev")}
                             </button>
                             <span className="pagination-info">
-                                Страница {currentPage} из {totalPages} · показано {rangeFrom}–{rangeTo} из {filtered.length}
+                                {t("files.pageInfo", {
+                                    current: currentPage,
+                                    total: totalPages,
+                                    from: rangeFrom,
+                                    to: rangeTo,
+                                    count: filtered.length,
+                                })}
                             </span>
                             <button
                                 type="button"
@@ -219,7 +246,7 @@ export default function FilesList({ files, onRefresh }) {
                                 onClick={() => setPage(currentPage + 1)}
                                 disabled={currentPage >= totalPages}
                             >
-                                Вперёд →
+                                {t("files.next")}
                             </button>
                         </nav>
                     )}

@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, API_URL } from "@/lib/api";
-import { formatDate, formatTraffic } from "@/lib/format";
 import { useToast } from "@/app/Toast";
+import RichText from "@/app/RichText";
+import { useI18n } from "@/app/LanguageProvider";
 
 export default function ProfilePage() {
+    const { t, locale, formatDate, formatTraffic, localizeError } = useI18n();
     const showToast = useToast();
     const [user, setUser] = useState(null);
     const [subscription, setSubscription] = useState(null);
     const [plans, setPlans] = useState([]);
     const [extensionToken, setExtensionToken] = useState("");
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
+    const [errorKey, setErrorKey] = useState("");
     const [buyingPlan, setBuyingPlan] = useState(null);
 
     useEffect(() => {
@@ -28,7 +30,7 @@ export default function ProfilePage() {
                 if (userData) {
                     setUser(userData);
                 } else {
-                    setError("Не удалось загрузить профиль");
+                    setErrorKey("profile.loadFailed");
                 }
                 setSubscription(subscriptionData);
                 setPlans(Array.isArray(plansData) ? plansData : []);
@@ -37,7 +39,7 @@ export default function ProfilePage() {
             })
             .catch(() => {
                 if (!cancelled) {
-                    setError("Сервер недоступен");
+                    setErrorKey("common.serverUnavailable");
                     setLoading(false);
                 }
             });
@@ -54,32 +56,32 @@ export default function ProfilePage() {
                 body: JSON.stringify({ plan: planId }),
             });
             if (!response.ok) {
-                showToast((await response.text()) || "Не удалось оформить подписку", "error");
+                showToast(localizeError(await response.text()) || t("profile.toastPlanFailed"), "error");
                 return;
             }
             const data = await response.json();
             setSubscription(data);
             window.dispatchEvent(new Event("subscription:changed"));
-            showToast(`Тариф «${data.planName}» активен`);
+            showToast(t("profile.toastPlanActive", { plan: data.planName }));
         } catch {
-            showToast("Сервер недоступен", "error");
+            showToast(t("common.serverUnavailable"), "error");
         } finally {
             setBuyingPlan(null);
         }
-    }, [buyingPlan, showToast]);
+    }, [buyingPlan, showToast, t, localizeError]);
 
     async function copyExtensionToken() {
         if (!extensionToken) return;
         try {
             await navigator.clipboard.writeText(extensionToken);
-            showToast("Токен скопирован");
+            showToast(t("profile.toastTokenCopied"));
         } catch {
-            showToast("Не удалось скопировать токен — выделите его вручную", "error");
+            showToast(t("profile.toastTokenCopyFailed"), "error");
         }
     }
 
-    if (loading) return <main><p className="empty-state">Загрузка…</p></main>;
-    if (!user) return <main><p className="form-error" role="alert">{error || "Не удалось загрузить профиль"}</p></main>;
+    if (loading) return <main><p className="empty-state">{t("common.loading")}</p></main>;
+    if (!user) return <main><p className="form-error" role="alert">{t(errorKey || "profile.loadFailed")}</p></main>;
 
     const used = subscription?.trafficUsedBytes ?? 0;
     const quota = subscription?.trafficQuotaBytes ?? 1;
@@ -89,21 +91,21 @@ export default function ProfilePage() {
     return (
         <main>
             <div className="page-head">
-                <h1>Профиль</h1>
-                <p className="page-subtitle">Данные аккаунта, подписка и лимиты.</p>
+                <h1>{t("profile.heading")}</h1>
+                <p className="page-subtitle">{t("profile.subtitle")}</p>
             </div>
 
             <section className="profile-section">
                 <div className="section-head">
-                    <h2>Аккаунт</h2>
+                    <h2>{t("profile.account")}</h2>
                 </div>
                 <dl className="profile-list">
                     <div className="profile-row">
-                        <dt>Логин</dt>
+                        <dt>{t("profile.login")}</dt>
                         <dd>{user.username}</dd>
                     </div>
                     <div className="profile-row">
-                        <dt>Почта</dt>
+                        <dt>{t("profile.email")}</dt>
                         <dd>{user.email}</dd>
                     </div>
                 </dl>
@@ -112,7 +114,7 @@ export default function ProfilePage() {
             {subscription && (
                 <section className="profile-section">
                     <div className="section-head">
-                        <h2>Подписка и лимиты</h2>
+                        <h2>{t("profile.subscriptionLimits")}</h2>
                         <span className={`plan-badge${subscription.plan === "FREE" ? "" : " plan-badge-paid"}`}>
                             {subscription.planName}
                         </span>
@@ -120,10 +122,12 @@ export default function ProfilePage() {
 
                     <div className="subscription-card">
                         <div className="traffic-head">
-                            <span className="traffic-label">Трафик за сутки</span>
+                            <span className="traffic-label">{t("profile.trafficPerDay")}</span>
                             <span className="traffic-value">
-                                {formatTraffic(used)} из {formatTraffic(quota)}
-                                <span className="traffic-remaining"> · осталось {formatTraffic(subscription.trafficRemainingBytes)}</span>
+                                {t("traffic.usedOf", { used: formatTraffic(used), quota: formatTraffic(quota) })}
+                                <span className="traffic-remaining">
+                                    {t("profile.trafficRemaining", { remaining: formatTraffic(subscription.trafficRemainingBytes) })}
+                                </span>
                             </span>
                         </div>
                         <div
@@ -132,42 +136,43 @@ export default function ProfilePage() {
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={Math.round(percent)}
-                            aria-label="Израсходованный трафик за сутки"
+                            aria-label={t("profile.trafficAria")}
                         >
                             <span className="traffic-bar-fill" style={{ width: `${percent}%` }} />
                         </div>
                         <p className="traffic-note">
-                            {subscription.throttled
-                                ? `Лимит исчерпан — скорость скачивания ограничена до ${formatTraffic(subscription.slowSpeedBytesPerSecond)}/с. Лимит обновится ${formatDate(subscription.trafficResetAt)}.`
-                                : `После исчерпания лимита скорость скачивания снижается до ${formatTraffic(subscription.slowSpeedBytesPerSecond)}/с. Лимит обновится ${formatDate(subscription.trafficResetAt)}.`}
+                            {t(subscription.throttled ? "profile.throttledNote" : "profile.normalNote", {
+                                speed: formatTraffic(subscription.slowSpeedBytesPerSecond),
+                                date: formatDate(subscription.trafficResetAt),
+                            })}
                         </p>
                     </div>
 
                     <dl className="profile-list">
                         <div className="profile-row">
-                            <dt>Тариф</dt>
+                            <dt>{t("profile.plan")}</dt>
                             <dd>
                                 {subscription.planName}
                                 {subscription.expiresAt
-                                    ? ` — действует до ${formatDate(subscription.expiresAt)}`
-                                    : " — бесплатный, без срока действия"}
+                                    ? t("profile.planExpires", { date: formatDate(subscription.expiresAt) })
+                                    : t("profile.planFree")}
                             </dd>
                         </div>
                         <div className="profile-row">
-                            <dt>Размер файла</dt>
-                            <dd>до {formatTraffic(subscription.maxFileSizeBytes)}</dd>
+                            <dt>{t("profile.maxFileSize")}</dt>
+                            <dd>{t("profile.maxFileSizeValue", { size: formatTraffic(subscription.maxFileSizeBytes) })}</dd>
                         </div>
                         <div className="profile-row">
-                            <dt>Количество файлов</dt>
-                            <dd>{subscription.fileCount} из {subscription.maxFiles}</dd>
+                            <dt>{t("profile.fileCount")}</dt>
+                            <dd>{t("profile.fileCountValue", { count: subscription.fileCount, max: subscription.maxFiles })}</dd>
                         </div>
                         <div className="profile-row">
-                            <dt>Трафик в сутки</dt>
-                            <dd>{formatTraffic(quota)} на обычной скорости</dd>
+                            <dt>{t("profile.trafficPerDayLabel")}</dt>
+                            <dd>{t("profile.trafficPerDayValue", { quota: formatTraffic(quota) })}</dd>
                         </div>
                         <div className="profile-row">
-                            <dt>После лимита</dt>
-                            <dd>скорость {formatTraffic(subscription.slowSpeedBytesPerSecond)}/с</dd>
+                            <dt>{t("profile.afterLimit")}</dt>
+                            <dd>{t("profile.afterLimitValue", { speed: formatTraffic(subscription.slowSpeedBytesPerSecond) })}</dd>
                         </div>
                     </dl>
                 </section>
@@ -176,8 +181,8 @@ export default function ProfilePage() {
             {paidPlans.length > 0 && (
                 <section className="profile-section">
                     <div className="section-head">
-                        <h2>Подписки</h2>
-                        <span className="count-badge">повышают лимиты</span>
+                        <h2>{t("profile.plans")}</h2>
+                        <span className="count-badge">{t("profile.plansBadge")}</span>
                     </div>
                     <div className="plan-grid">
                         {paidPlans.map((plan) => {
@@ -186,17 +191,17 @@ export default function ProfilePage() {
                                 <article key={plan.id} className={`plan-card${current ? " plan-card-current" : ""}`}>
                                     <div className="plan-card-head">
                                         <h3 className="plan-name">{plan.name}</h3>
-                                        {current && <span className="plan-current-mark">текущий</span>}
+                                        {current && <span className="plan-current-mark">{t("profile.current")}</span>}
                                     </div>
                                     <p className="plan-price">
-                                        {plan.priceRubPerMonth.toLocaleString("ru-RU")} ₽
-                                        <span className="plan-price-period"> / 30 дней</span>
+                                        {plan.priceRubPerMonth.toLocaleString(locale)} ₽
+                                        <span className="plan-price-period">{t("profile.pricePeriod")}</span>
                                     </p>
                                     <ul className="plan-limits">
-                                        <li>Файл до {formatTraffic(plan.maxFileSizeBytes)}</li>
-                                        <li>До {plan.maxFiles} файлов</li>
-                                        <li>{formatTraffic(plan.trafficQuotaBytes)} трафика в сутки</li>
-                                        <li>После лимита — {formatTraffic(plan.slowSpeedBytesPerSecond)}/с</li>
+                                        <li>{t("profile.planFileLimit", { size: formatTraffic(plan.maxFileSizeBytes) })}</li>
+                                        <li>{t("profile.planFilesLimit", { count: plan.maxFiles })}</li>
+                                        <li>{t("profile.planTrafficLimit", { quota: formatTraffic(plan.trafficQuotaBytes) })}</li>
+                                        <li>{t("profile.planSpeedLimit", { speed: formatTraffic(plan.slowSpeedBytesPerSecond) })}</li>
                                     </ul>
                                     <button
                                         type="button"
@@ -205,49 +210,48 @@ export default function ProfilePage() {
                                         onClick={() => buyPlan(plan.id)}
                                     >
                                         {buyingPlan === plan.id
-                                            ? "Оформление…"
+                                            ? t("profile.buying")
                                             : current
-                                                ? "Продлить на 30 дней"
-                                                : `Оформить ${plan.name}`}
+                                                ? t("profile.extend")
+                                                : t("profile.buyPlan", { plan: plan.name })}
                                     </button>
                                 </article>
                             );
                         })}
                     </div>
-                    <p className="plan-footnote">
-                        Оплата демонстрационная: подписка активируется сразу на 30 дней, повторное оформление продлевает срок.
-                    </p>
+                    <p className="plan-footnote">{t("profile.planFootnote")}</p>
                 </section>
             )}
 
             <section className="profile-section">
                 <div className="section-head">
-                    <h2>Расширение для браузера</h2>
-                    <span className="count-badge">Chrome и Edge</span>
+                    <h2>{t("profile.extension")}</h2>
+                    <span className="count-badge">{t("profile.extensionBrowsers")}</span>
                 </div>
                 <div className="extension-card">
-                    <p className="extension-intro">
-                        Скачивайте файлы с любых сайтов через FileTransfer. Откройте расширение на нужной
-                        странице, выберите кнопку скачивания — файл скачает наш сервер, и он появится
-                        в «Моих файлах».
-                    </p>
+                    <p className="extension-intro">{t("profile.extensionIntro")}</p>
                     <div className="extension-actions">
                         <a className="btn" href="/filetransfer-extension.zip" download>
-                            Скачать расширение (.zip)
+                            {t("profile.extensionDownload")}
                         </a>
                     </div>
                     <ol className="extension-steps">
-                        <li>Распакуйте скачанный архив в отдельную папку.</li>
+                        <li>{t("profile.extensionStep1")}</li>
                         <li>
-                            Откройте <code>chrome://extensions</code> или <code>edge://extensions</code> и
-                            включите «Режим разработчика».
+                            <RichText
+                                text={t("profile.extensionStep2")}
+                                values={{
+                                    chrome: <code>chrome://extensions</code>,
+                                    edge: <code>edge://extensions</code>,
+                                }}
+                            />
                         </li>
-                        <li>Нажмите «Загрузить распакованное расширение» и выберите папку с расширением.</li>
-                        <li>Скопируйте токен ниже, откройте расширение и вставьте его в поле «Токен из профиля».</li>
+                        <li>{t("profile.extensionStep3")}</li>
+                        <li>{t("profile.extensionStep4")}</li>
                     </ol>
                     <div className="extension-token">
                         <label className="extension-token-label" htmlFor="extension-token">
-                            Токен для расширения
+                            {t("profile.extensionTokenLabel")}
                         </label>
                         <div className="extension-token-row">
                             <input
@@ -256,7 +260,7 @@ export default function ProfilePage() {
                                 type="text"
                                 readOnly
                                 value={extensionToken}
-                                placeholder={extensionToken ? "" : "Загрузка…"}
+                                placeholder={extensionToken ? "" : t("common.loading")}
                                 onFocus={(e) => e.target.select()}
                             />
                             <button
@@ -265,13 +269,17 @@ export default function ProfilePage() {
                                 onClick={copyExtensionToken}
                                 disabled={!extensionToken}
                             >
-                                Копировать
+                                {t("common.copy")}
                             </button>
                         </div>
                         <p className="extension-note">
-                            Адрес API в настройках расширения: <code>{API_URL}</code>, адрес сайта —{" "}
-                            <code>http://localhost:3000</code>. Токен действует 1 год и даёт доступ только
-                            к запуску и отмене скачиваний.
+                            <RichText
+                                text={t("profile.extensionNote")}
+                                values={{
+                                    api: <code>{API_URL}</code>,
+                                    site: <code>http://localhost:3000</code>,
+                                }}
+                            />
                         </p>
                     </div>
                 </div>

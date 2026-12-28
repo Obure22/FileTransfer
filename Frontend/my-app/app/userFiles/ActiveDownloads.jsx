@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { formatSize, parseServerDate } from "@/lib/format";
+import { parseServerDate } from "@/lib/format";
 import { useToast } from "@/app/Toast";
+import { useI18n } from "@/app/LanguageProvider";
 
 const ACTIVE_STATUSES = new Set(["QUEUED", "DOWNLOADING"]);
 // Ошибки показываем на странице 15 минут, затем задача просто перестаёт отображаться
@@ -13,14 +14,14 @@ const DONE_VISIBLE_MS = 3500;
 // Если при открытии страницы задача завершилась совсем недавно — обновим список файлов
 const FRESH_DONE_REFRESH_MS = 30 * 1000;
 
-function taskTitle(task) {
+function taskTitle(task, t) {
     if (task.filename) return task.filename;
     try {
         const url = new URL(task.url);
         const last = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || "");
         return last || url.hostname;
     } catch {
-        return task.url || `Задача #${task.id}`;
+        return task.url || t("downloads.taskFallback", { id: task.id });
     }
 }
 
@@ -44,6 +45,7 @@ function isRecentError(task, now) {
 // Фоновые загрузки, запущенные расширением: показываем прогресс на странице
 // «Мои файлы», пока задача активна, и обновляем список файлов по завершении.
 export default function ActiveDownloads({ onFilesChanged }) {
+    const { t, formatSize, localizeError } = useI18n();
     const showToast = useToast();
     const [activeTasks, setActiveTasks] = useState([]);
     const [doneTasks, setDoneTasks] = useState([]);
@@ -114,10 +116,10 @@ export default function ActiveDownloads({ onFilesChanged }) {
 
             finished.forEach((task) => {
                 markDone(task);
-                showToast(`Файл скачан: ${task.filename || taskTitle(task)}`);
+                showToast(t("downloads.toastDownloaded", { filename: task.filename || taskTitle(task, t) }));
             });
             failed.forEach((task) => {
-                showToast(task.error || "Не удалось скачать файл", "error");
+                showToast(localizeError(task.error) || t("downloads.error"), "error");
             });
             if (finished.length > 0) {
                 onFilesChangedRef.current?.();
@@ -141,7 +143,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
         } finally {
             inFlightRef.current = false;
         }
-    }, [markDone, showToast]);
+    }, [markDone, showToast, t, localizeError]);
 
     // Пока есть активные загрузки — опрашиваем раз в секунду, иначе реже.
     // При возврате на вкладку проверяем сразу же.
@@ -176,15 +178,15 @@ export default function ActiveDownloads({ onFilesChanged }) {
         try {
             const response = await apiFetch(`/api/downloads/${id}`, { method: "DELETE" });
             if (response.ok) {
-                showToast("Загрузка отменена");
+                showToast(t("downloads.toastCanceled"));
                 prevActiveRef.current.delete(id);
                 activeCountRef.current = Math.max(0, activeCountRef.current - 1);
                 setActiveTasks((prev) => prev.filter((task) => task.id !== id));
             } else {
-                showToast((await response.text()) || "Не удалось отменить загрузку", "error");
+                showToast(localizeError(await response.text()) || t("downloads.toastCancelFailed"), "error");
             }
         } catch {
-            showToast("Не удалось отменить загрузку", "error");
+            showToast(t("downloads.toastCancelFailed"), "error");
         } finally {
             setCancellingIds((prev) => {
                 const next = new Set(prev);
@@ -192,7 +194,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
                 return next;
             });
         }
-    }, [showToast]);
+    }, [showToast, t, localizeError]);
 
     const handleDismissError = useCallback(async (id) => {
         dismissedRef.current.add(id);
@@ -211,7 +213,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
     return (
         <section className="downloads-section">
             <div className="section-head">
-                <h2>Скачивание</h2>
+                <h2>{t("downloads.heading")}</h2>
                 {activeTasks.length > 0 && <span className="count-badge">{activeTasks.length}</span>}
             </div>
             <ul className="downloads-list">
@@ -226,7 +228,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
                         <li key={task.id} className="download-task">
                             <div className="download-task-head">
                                 <div className="download-task-info">
-                                    <span className="download-task-name">{taskTitle(task)}</span>
+                                    <span className="download-task-name">{taskTitle(task, t)}</span>
                                     {host && <span className="download-task-host">{host}</span>}
                                 </div>
                                 <button
@@ -235,7 +237,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
                                     onClick={() => handleCancel(task.id)}
                                     disabled={cancellingIds.has(task.id)}
                                 >
-                                    {cancellingIds.has(task.id) ? "Отмена…" : "Отменить"}
+                                    {cancellingIds.has(task.id) ? t("downloads.cancelling") : t("downloads.cancel")}
                                 </button>
                             </div>
                             <div className="progress download-progress">
@@ -250,12 +252,16 @@ export default function ActiveDownloads({ onFilesChanged }) {
                             </div>
                             <p className="download-task-meta">
                                 {queued
-                                    ? "В очереди…"
+                                    ? t("downloads.queued")
                                     : hasTotal
-                                        ? `${percent}% · ${formatSize(downloaded)} из ${formatSize(total)}`
+                                        ? t("downloads.progress", {
+                                            percent,
+                                            downloaded: formatSize(downloaded),
+                                            total: formatSize(total),
+                                        })
                                         : downloaded > 0
-                                            ? `Скачивается… ${formatSize(downloaded)}`
-                                            : "Скачивается…"}
+                                            ? t("downloads.downloadingWithSize", { size: formatSize(downloaded) })
+                                            : t("downloads.downloading")}
                             </p>
                         </li>
                     );
@@ -264,8 +270,8 @@ export default function ActiveDownloads({ onFilesChanged }) {
                     <li key={`done-${task.id}`} className="download-task download-task-done">
                         <div className="download-task-head">
                             <div className="download-task-info">
-                                <span className="download-task-name">{task.filename || taskTitle(task)}</span>
-                                <span className="download-task-status">Готово · файл добавлен в «Мои файлы»</span>
+                                <span className="download-task-name">{task.filename || taskTitle(task, t)}</span>
+                                <span className="download-task-status">{t("downloads.done")}</span>
                             </div>
                         </div>
                         <div className="progress download-progress">
@@ -277,9 +283,9 @@ export default function ActiveDownloads({ onFilesChanged }) {
                     <li key={`error-${task.id}`} className="download-task download-task-error">
                         <div className="download-task-head">
                             <div className="download-task-info">
-                                <span className="download-task-name">{taskTitle(task)}</span>
+                                <span className="download-task-name">{taskTitle(task, t)}</span>
                                 <span className="download-task-status">
-                                    {task.error || "Не удалось скачать файл"}
+                                    {localizeError(task.error) || t("downloads.error")}
                                 </span>
                             </div>
                             <button
@@ -287,7 +293,7 @@ export default function ActiveDownloads({ onFilesChanged }) {
                                 className="btn-secondary btn-sm"
                                 onClick={() => handleDismissError(task.id)}
                             >
-                                Скрыть
+                                {t("downloads.hide")}
                             </button>
                         </div>
                     </li>

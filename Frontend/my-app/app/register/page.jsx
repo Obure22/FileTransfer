@@ -1,18 +1,15 @@
-import Link from "next/link";
-import FormRegister from "./FormRegister";
+import RegisterContent from "./RegisterContent";
+import { getServerLanguage } from "@/lib/i18n/server";
+import { translate } from "@/lib/i18n/core";
 
-export const metadata = {
-    title: 'Регистрация',
-    description: 'Это страница регистрации пользователя'
-};
+export async function generateMetadata() {
+    const language = await getServerLanguage();
+    return {
+        title: translate(language, "meta.registerTitle"),
+        description: translate(language, "meta.registerDescription"),
+    };
+}
 
 export default function RegisterPage() {
-    return (
-        <main className="auth-main">
-            <FormRegister />
-            <p className="auth-switch">
-                Уже есть аккаунт? <Link href="/login">Войдите</Link>
-            </p>
-        </main>
-    );
+    return <RegisterContent />;
 }

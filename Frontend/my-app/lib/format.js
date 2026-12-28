@@ -1,9 +1,24 @@
-export function formatSize(bytes) {
+import { DEFAULT_LANGUAGE, localeFor, translate } from "./i18n/core";
+
+export function formatSize(bytes, language = DEFAULT_LANGUAGE) {
     if (bytes == null) return "";
-    if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + " ГБ";
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
-    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " КБ";
-    return bytes + " Б";
+    const value = Number(bytes);
+    if (!Number.isFinite(value)) return "";
+    const locale = localeFor(language);
+    if (value >= 1024 * 1024 * 1024) {
+        return `${formatDecimal(value / (1024 * 1024 * 1024), locale)} ${translate(language, "unit.gb")}`;
+    }
+    if (value >= 1024 * 1024) {
+        return `${formatDecimal(value / (1024 * 1024), locale)} ${translate(language, "unit.mb")}`;
+    }
+    if (value >= 1024) {
+        return `${formatDecimal(value / 1024, locale)} ${translate(language, "unit.kb")}`;
+    }
+    return `${Math.round(value).toLocaleString(locale)} ${translate(language, "unit.b")}`;
+}
+
+function formatDecimal(value, locale) {
+    return value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 // Насколько собственное сжатие FTC1 уменьшило файл на диске, в процентах.
@@ -29,26 +44,33 @@ export function parseServerDate(iso) {
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function formatDate(iso) {
+export function formatDate(iso, language = DEFAULT_LANGUAGE) {
     const date = parseServerDate(iso);
     if (!date) return "";
-    return date.toLocaleString("ru-RU");
+    return date.toLocaleString(localeFor(language));
 }
 
 // Объём трафика/лимита: «0 ГБ», «120 МБ», «12,3 ГБ».
 // Ноль показываем в гигабайтах, чтобы полоска трафика читалась как «0 ГБ из 10 ГБ».
-export function formatTraffic(bytes) {
+export function formatTraffic(bytes, language = DEFAULT_LANGUAGE) {
     if (bytes == null) return "";
     const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) return "0 ГБ";
+    const locale = localeFor(language);
+    if (!Number.isFinite(value) || value <= 0) {
+        return `0 ${translate(language, "unit.gb")}`;
+    }
     const gb = value / (1024 * 1024 * 1024);
     if (gb >= 1) {
         const rounded = Math.round(gb * 10) / 10;
-        return `${rounded.toLocaleString("ru-RU")} ГБ`;
+        return `${rounded.toLocaleString(locale)} ${translate(language, "unit.gb")}`;
     }
     const mb = value / (1024 * 1024);
-    if (mb >= 1) return `${Math.round(mb)} МБ`;
+    if (mb >= 1) {
+        return `${Math.round(mb).toLocaleString(locale)} ${translate(language, "unit.mb")}`;
+    }
     const kb = value / 1024;
-    if (kb >= 1) return `${Math.round(kb)} КБ`;
-    return `${Math.round(value)} Б`;
+    if (kb >= 1) {
+        return `${Math.round(kb).toLocaleString(locale)} ${translate(language, "unit.kb")}`;
+    }
+    return `${Math.round(value).toLocaleString(locale)} ${translate(language, "unit.b")}`;
 }

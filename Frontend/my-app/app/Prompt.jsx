@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "./LanguageProvider";
 
 // Модальное окно с полем ввода — замена window.prompt.
 // Использование:
@@ -9,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 //           onOk={(value) => ...} onCancel={() => setPrompt(null)} />
 // Показ: setPrompt({ question, initial, onOk: (value) => ... })
 export default function Prompt({ question, initial = "", onOk, onCancel }) {
+    const { t } = useI18n();
     const [value, setValue] = useState(initial);
     const inputRef = useRef(null);
 
@@ -35,9 +37,9 @@ export default function Prompt({ question, initial = "", onOk, onCancel }) {
                     />
                     <div className="modal-buttons">
                         <button type="button" className="btn-secondary" onClick={onCancel}>
-                            Отмена
+                            {t("common.cancel")}
                         </button>
-                        <button type="submit">ОК</button>
+                        <button type="submit">{t("common.ok")}</button>
                     </div>
                 </form>
             </div>

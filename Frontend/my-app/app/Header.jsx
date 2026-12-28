@@ -4,13 +4,15 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, API_URL } from "@/lib/api";
-import { formatTraffic } from "@/lib/format";
+import { useI18n } from "./LanguageProvider";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 // Хедер с навигацией, полоской трафика и входом/выходом.
 // Авторизация проверяется по /api/users/me, тариф и трафик — по /api/subscription.
 export default function Header() {
     const pathname = usePathname();
     const router = useRouter();
+    const { t } = useI18n();
     const [authenticated, setAuthenticated] = useState(null);
     const [subscription, setSubscription] = useState(null);
     const onAuthPage = pathname === "/login" || pathname === "/register";
@@ -72,6 +74,9 @@ export default function Header() {
                     <div className="header-div">
                         <Link href="/" className="header-div-text"><img src="/logo.svg" alt="" className="header-logo" width="28" height="28" aria-hidden="true" />FileTransfer</Link>
                     </div>
+                    <div className="header-profile-div">
+                        <LanguageSwitcher />
+                    </div>
                 </div>
             </header>
         );
@@ -86,21 +91,22 @@ export default function Header() {
                 <div className="header-div">
                     <Link href="/" className="header-div-text"><img src="/logo.svg" alt="" className="header-logo" width="28" height="28" aria-hidden="true" />FileTransfer</Link>
                     {authenticated && (
-                        <nav className="header-nav" aria-label="Основная навигация">
-                            <Link href="/userFiles" className={filesActive ? "active" : ""} aria-current={filesActive ? "page" : undefined}>Мои файлы</Link>
-                            <Link href="/profile" className={profileActive ? "active" : ""} aria-current={profileActive ? "page" : undefined}>Профиль</Link>
+                        <nav className="header-nav" aria-label={t("nav.aria")}>
+                            <Link href="/userFiles" className={filesActive ? "active" : ""} aria-current={filesActive ? "page" : undefined}>{t("nav.files")}</Link>
+                            <Link href="/profile" className={profileActive ? "active" : ""} aria-current={profileActive ? "page" : undefined}>{t("nav.profile")}</Link>
                         </nav>
                     )}
                 </div>
                 <div className="header-profile-div">
+                    <LanguageSwitcher />
                     {authenticated === true && subscription && (
                         <TrafficMeter subscription={subscription} />
                     )}
                     {authenticated === true && (
-                        <button type="button" className="btn-secondary btn-sm" onClick={handleLogout}>Выход</button>
+                        <button type="button" className="btn-secondary btn-sm" onClick={handleLogout}>{t("nav.logout")}</button>
                     )}
                     {authenticated === false && (
-                        <Link href="/login" className="btn btn-sm">Войти</Link>
+                        <Link href="/login" className="btn btn-sm">{t("nav.login")}</Link>
                     )}
                 </div>
             </div>
@@ -110,23 +116,28 @@ export default function Header() {
 
 // Компактная полоска трафика в шапке: израсходовано из месячной квоты тарифа.
 function TrafficMeter({ subscription }) {
+    const { t, formatTraffic } = useI18n();
     const used = subscription.trafficUsedBytes || 0;
     const quota = subscription.trafficQuotaBytes || 1;
     const percent = Math.min(100, Math.max(0, (used / quota) * 100));
-    const title = `Трафик за сутки: ${formatTraffic(used)} из ${formatTraffic(quota)}`
-        + (subscription.throttled ? " — лимит исчерпан, скорость ограничена" : "");
+    const title = t(subscription.throttled ? "traffic.titleThrottled" : "traffic.title", {
+        used: formatTraffic(used),
+        quota: formatTraffic(quota),
+    });
     return (
         <Link
             href="/profile"
             className={`traffic-meter${subscription.throttled ? " traffic-meter-low" : ""}`}
             title={title}
-            aria-label={`Тариф ${subscription.planName}. ${title}`}
+            aria-label={t("traffic.planAria", { plan: subscription.planName, title })}
         >
             <span className="traffic-meter-top">
                 {subscription.plan !== "FREE" && (
                     <span className="traffic-meter-plan">{subscription.planName}</span>
                 )}
-                <span className="traffic-meter-value">{formatTraffic(used)} из {formatTraffic(quota)}</span>
+                <span className="traffic-meter-value">
+                    {t("traffic.usedOf", { used: formatTraffic(used), quota: formatTraffic(quota) })}
+                </span>
             </span>
             <span className="traffic-meter-track" aria-hidden="true">
                 <span className="traffic-meter-fill" style={{ width: `${percent}%` }} />

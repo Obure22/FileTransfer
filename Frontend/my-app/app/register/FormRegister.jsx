@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { useI18n } from "@/app/LanguageProvider";
 
 export default function FormRegister() {
-
+    const { t, localizeError } = useI18n();
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -16,9 +17,9 @@ export default function FormRegister() {
     async function handleRegister(e) {
         e.preventDefault();
         setError("");
-        if (!username.trim()) { setError("Введите логин"); return; }
-        if (!email.trim()) { setError("Введите почту"); return; }
-        if (password.length < 8) { setError("Пароль должен быть не короче 8 символов"); return; }
+        if (!username.trim()) { setError(t("register.errorUsernameRequired")); return; }
+        if (!email.trim()) { setError(t("register.errorEmailRequired")); return; }
+        if (password.length < 8) { setError(t("register.errorPasswordShort")); return; }
 
         const formData = new FormData();
         formData.append("username", username.trim());
@@ -35,10 +36,10 @@ export default function FormRegister() {
             if (response.ok) {
                 router.push("/login");
             } else {
-                setError((await response.text()) || "Не удалось зарегистрироваться");
+                setError(localizeError(await response.text()) || t("register.errorFailed"));
             }
         } catch {
-            setError("Сервер недоступен. Попробуйте позже.");
+            setError(t("common.serverUnavailableRetry"));
         } finally {
             setSubmitting(false);
         }
@@ -47,16 +48,16 @@ export default function FormRegister() {
     return (
         <form className="auth-form" onSubmit={handleRegister} noValidate>
             <div>
-                <h1>Регистрация</h1>
-                <p className="form-hint">Создайте аккаунт, чтобы загружать файлы, делиться ссылками и скачивать файлы с сайтов через расширение.</p>
+                <h1>{t("register.heading")}</h1>
+                <p className="form-hint">{t("register.hint")}</p>
             </div>
 
             <div className="field">
-                <label htmlFor="register-username">Логин</label>
+                <label htmlFor="register-username">{t("register.usernameLabel")}</label>
                 <input
                     id="register-username"
                     type="text"
-                    placeholder="Имя пользователя"
+                    placeholder={t("register.usernamePlaceholder")}
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -65,7 +66,7 @@ export default function FormRegister() {
             </div>
 
             <div className="field">
-                <label htmlFor="register-email">Почта</label>
+                <label htmlFor="register-email">{t("register.emailLabel")}</label>
                 <input
                     id="register-email"
                     type="email"
@@ -78,11 +79,11 @@ export default function FormRegister() {
             </div>
 
             <div className="field">
-                <label htmlFor="register-password">Пароль</label>
+                <label htmlFor="register-password">{t("register.passwordLabel")}</label>
                 <input
                     id="register-password"
                     type="password"
-                    placeholder="Минимум 8 символов"
+                    placeholder={t("register.passwordPlaceholder")}
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -93,7 +94,7 @@ export default function FormRegister() {
             {error && <p className="form-error" role="alert">{error}</p>}
 
             <button type="submit" className="auth-submit" disabled={submitting}>
-                {submitting ? "Регистрация…" : "Зарегистрироваться"}
+                {submitting ? t("register.submitting") : t("register.submit")}
             </button>
         </form>
     );
