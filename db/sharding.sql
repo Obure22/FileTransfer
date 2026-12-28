@@ -14,10 +14,9 @@
 --   users           reference table — реплика на каждом узле
 --   files           distributed by owner_id
 --   shares          distributed by owner_id, colocated с files (FK (file_id, owner_id))
---   vault_entries   distributed by owner_id
 --   download_tasks  distributed by owner_id
 --
--- Все данные одного пользователя (файлы, ссылки, пароли, задачи скачивания)
+-- Все данные одного пользователя (файлы, ссылки, задачи скачивания)
 -- лежат на одном шарде: выборки списков пользователя идут ровно на один worker.
 --
 -- Порядок шагов важен: Citus автоматически добавляет в метаданные таблицы,
@@ -59,7 +58,6 @@ BEGIN
     IF to_regclass('public.users') IS NULL
        OR to_regclass('public.files') IS NULL
        OR to_regclass('public.shares') IS NULL
-       OR to_regclass('public.vault_entries') IS NULL
        OR to_regclass('public.download_tasks') IS NULL THEN
         RAISE EXCEPTION 'Схема БД не создана: сначала должен отработать сервис db-schema';
     END IF;
@@ -136,7 +134,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------
--- 4. files / vault_entries / download_tasks: подготовка к распределению.
+-- 4. files / download_tasks: подготовка к распределению.
 --    FK на users снимаем до создания reference-таблицы (вернём на шаге 7),
 --    PK (id) -> (id, owner_id), индекс по owner_id для маршрутизации на шард.
 -- ---------------------------------------------------------------------
@@ -147,7 +145,7 @@ DECLARE
     pk_name text;
     pk_cols integer;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['files', 'vault_entries', 'download_tasks'] LOOP
+    FOREACH t IN ARRAY ARRAY['files', 'download_tasks'] LOOP
         IF EXISTS (SELECT 1 FROM pg_dist_partition WHERE logicalrelid = ('public.' || t)::regclass AND partmethod = 'h') THEN
             CONTINUE; -- уже распределена
         END IF;
@@ -213,7 +211,7 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['files', 'vault_entries', 'download_tasks', 'shares'] LOOP
+    FOREACH t IN ARRAY ARRAY['files', 'download_tasks', 'shares'] LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_dist_partition WHERE logicalrelid = ('public.' || t)::regclass AND partmethod = 'h') THEN
             PERFORM create_distributed_table('public.' || t, 'owner_id');
         END IF;
@@ -229,7 +227,7 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['files', 'vault_entries', 'download_tasks'] LOOP
+    FOREACH t IN ARRAY ARRAY['files', 'download_tasks'] LOOP
         IF NOT EXISTS (
             SELECT 1 FROM pg_constraint
             WHERE conrelid = ('public.' || t)::regclass
@@ -266,7 +264,7 @@ BEGIN
                     ELSE column_to_column_name(logicalrelid, partkey) END AS dist_col
           FROM pg_dist_partition
          WHERE logicalrelid IN ('public.users'::regclass, 'public.files'::regclass,
-                                'public.shares'::regclass, 'public.vault_entries'::regclass,
+                                'public.shares'::regclass,
                                 'public.download_tasks'::regclass)
          ORDER BY 1
     LOOP

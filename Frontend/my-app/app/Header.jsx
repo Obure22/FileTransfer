@@ -78,7 +78,6 @@ export default function Header() {
     }
 
     const filesActive = pathname.startsWith("/userFiles") || pathname.startsWith("/userFile/");
-    const vaultActive = pathname.startsWith("/vault");
     const profileActive = pathname.startsWith("/profile");
 
     return (
@@ -89,7 +88,6 @@ export default function Header() {
                     {authenticated && (
                         <nav className="header-nav" aria-label="Основная навигация">
                             <Link href="/userFiles" className={filesActive ? "active" : ""} aria-current={filesActive ? "page" : undefined}>Мои файлы</Link>
-                            <Link href="/vault" className={vaultActive ? "active" : ""} aria-current={vaultActive ? "page" : undefined}>Пароли</Link>
                             <Link href="/profile" className={profileActive ? "active" : ""} aria-current={profileActive ? "page" : undefined}>Профиль</Link>
                         </nav>
                     )}

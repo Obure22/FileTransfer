@@ -7,7 +7,6 @@ import Tpu_8K31.uploadingfiles.security.LoginException;
 import Tpu_8K31.uploadingfiles.storage.StorageFileNotFoundException;
 import Tpu_8K31.uploadingfiles.subscription.SubscriptionException;
 import Tpu_8K31.uploadingfiles.user.UserCreationException;
-import Tpu_8K31.uploadingfiles.vault.VaultException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,10 +40,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DownloaderUnavailableException.class)
     public ResponseEntity<String> handleDownloaderUnavailableException(DownloaderUnavailableException e){
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(e.getMessage());
-    }
-    @ExceptionHandler(VaultException.class)
-    public ResponseEntity<String> handleVaultException(VaultException e){
-        return ResponseEntity.badRequest().body(e.getMessage());
     }
     @ExceptionHandler(StorageFileNotFoundException.class)
     public ResponseEntity<String> handleStorageFileNotFoundException(StorageFileNotFoundException e){

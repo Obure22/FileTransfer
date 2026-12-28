@@ -35,7 +35,7 @@ class JwtAuthFilterTest {
     @Test
     void extensionTokenInCookieDoesNotAuthenticateSiteRequests() throws Exception {
         String extensionToken = jwtUtil.generateExtensionToken("alice");
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/vault");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/files/user");
         request.setCookies(new Cookie("token", extensionToken));
 
         filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
@@ -83,7 +83,7 @@ class JwtAuthFilterTest {
     @Test
     void extensionTokenInBearerHeaderDoesNotAuthenticateOtherApi() throws Exception {
         String extensionToken = jwtUtil.generateExtensionToken("alice");
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/vault");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/files/user");
         request.addHeader("Authorization", "Bearer " + extensionToken);
 
         filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());

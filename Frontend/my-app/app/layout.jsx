@@ -8,7 +8,7 @@ export const metadata = {
         default: "FileTransfer",
         template: "%s — FileTransfer",
     },
-    description: "FileTransfer — файлообменник с ограниченным временем жизни файлов, подписками и менеджером паролей",
+    description: "FileTransfer — файлообменник с ограниченным временем жизни файлов и подписками",
 };
 
 export const viewport = {
